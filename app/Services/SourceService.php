@@ -1,0 +1,544 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Source;
+use App\Models\User;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Storage;
+use GuzzleHttp\Client;
+use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Middleware;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
+use ZipArchive;
+
+class SourceService
+{
+    private const MAX_ROWS = 10000;
+    private const MAX_COLUMNS = 50;
+    private const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+    private const ALLOWED_EXTENSIONS = ['csv', 'xlsx'];
+
+    private Client $http;
+
+    public function __construct(Client $http)
+    {
+        $this->http = $http;
+    }
+
+    /**
+     * Buat sumber dari berkas unggahan atau tautan.
+     */
+    public function store(User $user, array $data, ?UploadedFile $file): Source
+    {
+        if ($file) {
+            return $this->createFromFile($user, $file);
+        }
+
+        $url = $data['source_url'] ?? null;
+        if (! $url) {
+            throw new \InvalidArgumentException('File atau source_url harus diisi.');
+        }
+
+        return $this->createFromLink($user, $url);
+    }
+
+    /**
+     * Buat sumber dari berkas yang diunggah.
+     */
+    public function createFromFile(User $user, UploadedFile $file): Source
+    {
+        $extension = strtolower($file->getClientOriginalExtension());
+        if (! in_array($extension, self::ALLOWED_EXTENSIONS, true)) {
+            throw new \InvalidArgumentException('Hanya berkas .csv dan .xlsx yang diperbolehkan.');
+        }
+
+        if ($file->getSize() > self::MAX_SIZE_BYTES) {
+            throw new \InvalidArgumentException('Ukuran berkas maksimal 10 MB.');
+        }
+
+        $originalName = $file->getClientOriginalName();
+        $safeName = $this->sanitizeFileName($originalName);
+        $storagePath = 'sources/users/'.$user->id.'/'.$safeName;
+
+        Storage::disk('private')->put($storagePath, file_get_contents($file->getRealPath()));
+
+        $parsed = $this->parseFile(Storage::disk('private')->path($storagePath), $extension);
+
+        return Source::create([
+            'user_id' => $user->id,
+            'type' => 'file',
+            'name' => pathinfo($originalName, PATHINFO_FILENAME),
+            'original_name' => $originalName,
+            'storage_path' => $storagePath,
+            'source_url' => null,
+            'sheet_gid' => null,
+            'columns' => $parsed['columns'],
+            'row_count' => $parsed['row_count'],
+            'status' => 'ready',
+        ]);
+    }
+
+    /**
+     * Buat sumber dari tautan publik.
+     */
+    public function createFromLink(User $user, string $sourceUrl): Source
+    {
+        if (! preg_match('/^https:\/\//i', $sourceUrl)) {
+            throw new \InvalidArgumentException('Hanya tautan HTTPS yang diperbolehkan.');
+        }
+
+        $url = $sourceUrl;
+        $sheetGid = null;
+
+        if ($this->isGoogleSheetsUrl($sourceUrl)) {
+            $parsed = $this->parseGoogleSheetsUrl($sourceUrl);
+            $url = $parsed['exportUrl'];
+            $sheetGid = $parsed['gid'] ?? null;
+        }
+
+        $contents = $this->fetchWithSsrfGuard($url);
+        $extension = $this->detectExtensionFromUrl($sourceUrl, $contents);
+        $tempPath = $this->writeTempFile($contents);
+
+        try {
+            $parsed = $this->parseFile($tempPath, $extension);
+        } finally {
+            @unlink($tempPath);
+        }
+
+        return Source::create([
+            'user_id' => $user->id,
+            'type' => 'link',
+            'name' => $this->deriveLinkName($sourceUrl),
+            'original_name' => null,
+            'storage_path' => null,
+            'source_url' => $sourceUrl,
+            'sheet_gid' => $sheetGid,
+            'columns' => $parsed['columns'],
+            'row_count' => $parsed['row_count'],
+            'status' => 'ready',
+        ]);
+    }
+
+    /**
+     * Ambil detail sumber beserta columns.
+     */
+    public function detail(Source $source): array
+    {
+        return [
+            'id' => $source->id,
+            'type' => $source->type,
+            'name' => $source->name,
+            'columns' => $source->columns,
+            'row_count' => $source->row_count,
+            'status' => $source->status,
+        ];
+    }
+
+    /**
+     * Ubah nama sumber.
+     */
+    public function rename(Source $source, string $name): void
+    {
+        $source->update(['name' => $name]);
+    }
+
+    /**
+     * Hapus sumber. Lempar jika ada analisis antre atau diproses.
+     *
+     * @throws \RuntimeException
+     */
+    public function destroy(Source $source): void
+    {
+        $hasQueued = $source->analyses()->queuedOrProcessing()->exists();
+        if ($hasQueued) {
+            throw new \RuntimeException('Tidak dapat menghapus sumber karena masih ada analisis dengan status antre atau diproses.');
+        }
+
+        if ($source->storage_path) {
+            Storage::disk('private')->delete($source->storage_path);
+        }
+
+        $source->delete();
+    }
+
+    /**
+     * Parsing berkas CSV/XLSX ke dalam columns dan row_count.
+     */
+    protected function parseFile(string $path, string $extension): array
+    {
+        $rows = $this->readRows($path, $extension);
+
+        if (count($rows) === 0) {
+            throw new \RuntimeException('Berkas tidak memiliki data.');
+        }
+
+        $columns = array_map(fn ($c) => $c !== null ? (string) $c : '', $rows[0] ?? []);
+        if (count($columns) > self::MAX_COLUMNS) {
+            throw new \InvalidArgumentException('Maksimal 50 kolom. Ditemukan '.count($columns).' kolom.');
+        }
+
+        $dataRowCount = count($rows) > 0 ? count($rows) - 1 : 0;
+
+        return ['columns' => $columns, 'row_count' => $dataRowCount];
+    }
+
+    /**
+     * Baca seluruh baris dari berkas CSV/XLSX (baris pertama adalah header).
+     * Hentikan saat melebihi batas baris.
+     *
+     * @return array<int, array<int,string>>
+     */
+    public function readRows(string $path, string $extension): array
+    {
+        if ($extension === 'csv') {
+            return $this->readRowsCsv($path);
+        }
+
+        return $this->readRowsXlsx($path);
+    }
+
+    protected function readRowsCsv(string $path): array
+    {
+        $handle = fopen($path, 'r');
+        if (! $handle) {
+            throw new \RuntimeException('Tidak dapat membuka berkas CSV.');
+        }
+
+        try {
+            $rows = [];
+            while (($row = fgetcsv($handle)) !== false) {
+                $rows[] = array_map(fn ($c) => $c !== null ? (string) $c : '', $row);
+                if (count($rows) > self::MAX_ROWS + 1) {
+                    throw new \InvalidArgumentException('Maksimal 10.000 baris. Melebihi batas.');
+                }
+            }
+
+            return $rows;
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    protected function readRowsXlsx(string $path): array
+    {
+        $zip = new ZipArchive();
+        if ($zip->open($path) !== true) {
+            throw new \RuntimeException('Tidak dapat membuka berkas XLSX.');
+        }
+
+        try {
+            $sheetXml = $this->getFirstSheetXml($zip);
+            $sharedStrings = $this->readSharedStrings($zip);
+
+            $rows = [];
+            if (preg_match_all('/<row[^>]*>(.*?)<\/row>/s', $sheetXml, $matches, PREG_SET_ORDER)) {
+                foreach ($matches as $match) {
+                    $cells = [];
+                    preg_match_all('/<c[^>]*r="([^"]+)"[^>]*>(.*?)<\/c>/s', $match[1], $cellMatches, PREG_SET_ORDER);
+                    foreach ($cellMatches as $cell) {
+                        $cells[] = $this->cellValue($cell[2] ?? '', $sharedStrings);
+                    }
+                    $rows[] = $cells;
+                    if (count($rows) > self::MAX_ROWS + 1) {
+                        throw new \InvalidArgumentException('Maksimal 10.000 baris. Melebihi batas.');
+                    }
+                }
+            }
+
+            return $rows;
+        } finally {
+            $zip->close();
+        }
+    }
+
+    /**
+     * Ambil XML lembar kerja pertama dari paket XLSX.
+     */
+    protected function getFirstSheetXml(ZipArchive $zip): string
+    {
+        $workbook = $zip->getFromName('xl/workbook.xml') ?: '';
+        $rels = $zip->getFromName('xl/_rels/workbook.xml.rels') ?: '';
+
+        $sheetId = null;
+        if (preg_match('/<sheet[^>]*name="([^"]+)"[^>]*r:id="(rId\d+)"[^>]*>/i', $workbook, $m)) {
+            $sheetId = $m[2];
+        }
+
+        $target = 'xl/worksheets/sheet1.xml';
+        if ($sheetId && preg_match('/<Relationship[^>]*Id="'.$sheetId.'"[^>]*Target="([^"]+)"/i', $rels, $m)) {
+            $target = 'xl/'.ltrim($m[1], '/');
+        }
+
+        return $zip->getFromName($target) ?: '';
+    }
+
+    protected function readSharedStrings(ZipArchive $zip): array
+    {
+        $content = $zip->getFromName('xl/sharedStrings.xml') ?: '';
+        $strings = [];
+        if (preg_match_all('/<si>(.*?)<\/si>/s', $content, $matches, PREG_SET_ORDER)) {
+            foreach ($matches as $match) {
+                if (preg_match('/<t[^>]*>(.*?)<\/t>/s', $match[1], $t)) {
+                    $strings[] = $t[1];
+                } else {
+                    $strings[] = '';
+                }
+            }
+        }
+
+        return $strings;
+    }
+
+    protected function cellValue(string $cellXml, array $sharedStrings): string
+    {
+        $type = 'inline';
+        if (preg_match('/t="([^"]+)"/', $cellXml, $t)) {
+            $type = $t[1];
+        }
+
+        if (preg_match('/<v>(.*?)<\/v>/s', $cellXml, $v)) {
+            $value = $v[1];
+            if ($type === 's') {
+                $index = (int) $value;
+                return $sharedStrings[$index] ?? '';
+            }
+            return $value;
+        }
+
+        if ($type === 'inlineStr' && preg_match('/<t[^>]*>(.*?)<\/t>/s', $cellXml, $t)) {
+            return $t[1];
+        }
+
+        return '';
+    }
+
+    /**
+     * Unduh konten tautan dengan perlindungan SSRF.
+     */
+    protected function fetchWithSsrfGuard(string $url): string
+    {
+        $maxSize = self::MAX_SIZE_BYTES;
+        $readSoFar = 0;
+
+        $middleware = Middleware::redirect(
+            function (array $history, ResponseInterface $response) use ($url): ?RequestInterface {
+                $nextUrl = $response->getHeaderLine('Location');
+                if (! $nextUrl) {
+                    return null;
+                }
+
+                $resolved = $this->resolveRedirectTarget($url, $nextUrl);
+                $this->ensureSsrfSafe($resolved);
+
+                return $this->http->createRequest('GET', $resolved);
+            },
+            3
+        );
+
+        // Build a client with redirect middleware manually.
+        $stack = \GuzzleHttp\HandlerStack::create(new \GuzzleHttp\Handler\CurlHandler());
+        $stack->push($middleware, 'redirect');
+        $client = new Client(['handler' => $stack, 'timeout' => 15]);
+
+        try {
+            $response = $client->request('GET', $url, [
+                'timeout' => 15,
+                'on_headers' => function (ResponseInterface $response) use ($url) {
+                    $this->ensureSsrfSafe($url);
+                    $this->enforceContentLength($response);
+                },
+                'on_progress' => null,
+            ]);
+
+            $body = $response->getBody();
+            $body->rewind();
+            $data = '';
+            while (! $body->eof()) {
+                $chunk = $body->read(8192);
+                $readSoFar += strlen($chunk);
+                if ($readSoFar > $maxSize) {
+                    throw new \RuntimeException('Ukuran respons melebihi 10 MB batas baca.');
+                }
+                $data .= $chunk;
+            }
+
+            return $data;
+        } catch (RequestException $e) {
+            throw new \RuntimeException('Gagal mengunduh tautan: '.$e->getMessage());
+        }
+    }
+
+    protected function resolveRedirectTarget(string $base, string $target): string
+    {
+        if (parse_url($target, PHP_URL_SCHEME) === null) {
+            $parts = parse_url($base);
+            $scheme = $parts['scheme'] ?? 'https';
+            $host = $parts['host'] ?? '';
+            if (str_starts_with($target, '//')) {
+                return $scheme.':'.$target;
+            }
+            $path = $parts['path'] ?? '/';
+            $dir = dirname($path);
+            return $scheme.'://'.$host.rtrim($dir, '/').'/'.ltrim($target, '/');
+        }
+
+        return $target;
+    }
+
+    protected function ensureSsrfSafe(string $url): void
+    {
+        $parts = parse_url($url);
+        $scheme = strtolower($parts['scheme'] ?? 'https');
+        if ($scheme !== 'https') {
+            throw new \RuntimeException('Skema HTTP tidak diperbolehkan (SSRF protection).');
+        }
+
+        $host = $parts['host'] ?? '';
+        if ($host === '') {
+            throw new \RuntimeException('Host tidak valid.');
+        }
+
+        $ip = gethostbyname($host);
+        if ($ip === $host || $ip === '127.0.0.1') {
+            // Could not resolve or resolved to loopback via gethostbyname fallback
+            if ($ip === $host) {
+                throw new \RuntimeException('Tidak dapat resolve host.');
+            }
+        }
+
+        if ($this->isBlockedIp($ip)) {
+            throw new \RuntimeException('Tujuan alamat IP pribadi/loopback tidak diperbolehkan (SSRF protection).');
+        }
+
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+            if ($this->isBlockedIpV6($ip)) {
+                throw new \RuntimeException('Tujuan alamat IP pribadi/loopback tidak diperbolehkan (SSRF protection).');
+            }
+        }
+    }
+
+    protected function isBlockedIp(string $ip): bool
+    {
+        if (! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            return false;
+        }
+
+        $ipLong = ip2long($ip);
+
+        $blocks = [
+            ['10.0.0.0', '10.255.255.255'],
+            ['172.16.0.0', '172.31.255.255'],
+            ['192.168.0.0', '192.168.255.255'],
+            ['127.0.0.0', '127.255.255.255'],
+            ['169.254.0.0', '169.254.255.255'],
+            ['0.0.0.0', '0.255.255.255'],
+            ['100.64.0.0', '100.127.255.255'],
+            ['192.0.0.0', '192.0.0.255'],
+            ['192.0.2.0', '192.0.2.255'],
+            ['192.88.99.0', '192.88.99.255'],
+            ['198.18.0.0', '198.19.255.255'],
+            ['198.51.100.0', '198.51.100.255'],
+            ['203.0.113.0', '203.0.113.255'],
+            ['224.0.0.0', '239.255.255.255'],
+            ['240.0.0.0', '255.255.255.255'],
+        ];
+
+        foreach ($blocks as [$start, $end]) {
+            if ($ipLong >= ip2long($start) && $ipLong <= ip2long($end)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    protected function isBlockedIpV6(string $ip): bool
+    {
+        return str_starts_with($ip, 'fe80')
+            || str_starts_with($ip, '::1')
+            || str_starts_with($ip, '::ffff:127')
+            || $ip === '::1'
+            || str_starts_with($ip, 'fc')
+            || str_starts_with($ip, 'fd');
+    }
+
+    protected function enforceContentLength(ResponseInterface $response): void
+    {
+        $length = $response->getHeaderLine('Content-Length');
+        if ($length !== '' && (int) $length > self::MAX_SIZE_BYTES) {
+            throw new \RuntimeException('Ukuran respons melebihi 10 MB.');
+        }
+    }
+
+    protected function isGoogleSheetsUrl(string $url): bool
+    {
+        return str_contains($url, 'docs.google.com/spreadsheets');
+    }
+
+    protected function parseGoogleSheetsUrl(string $url): array
+    {
+        $gid = null;
+        if (preg_match('/[?&]gid=(\d+)/', $url, $m)) {
+            $gid = $m[1];
+        } elseif (preg_match('/#gid=(\d+)/', $url, $m)) {
+            $gid = $m[1];
+        }
+
+        if (! preg_match('/spreadsheets\/d\/([a-zA-Z0-9_-]+)/', $url, $m)) {
+            throw new \InvalidArgumentException('ID Google Spreadsheet tidak dapat diekstrak dari URL.');
+        }
+
+        $spreadsheetId = $m[1];
+        $exportUrl = 'https://docs.google.com/spreadsheets/d/'.$spreadsheetId.'/export?format=csv&gid='.($gid ?? '0');
+
+        return ['exportUrl' => $exportUrl, 'gid' => $gid];
+    }
+
+    public function detectExtensionFromUrl(string $url, string $contents): string
+    {
+        $path = parse_url($url, PHP_URL_PATH) ?? '';
+        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        if ($ext === 'csv' || $ext === 'xlsx') {
+            return $ext;
+        }
+
+        // Deteksi berdasarkan konten.
+        if (substr($contents, 0, 2) === 'PK') {
+            return 'xlsx';
+        }
+
+        return 'csv';
+    }
+
+    protected function writeTempFile(string $contents): string
+    {
+        $temp = tempnam(sys_get_temp_dir(), 'adoublee_source_');
+        if ($temp === false) {
+            throw new \RuntimeException('Gagal membuat berkas temp.');
+        }
+        file_put_contents($temp, $contents);
+
+        return $temp;
+    }
+
+    protected function deriveLinkName(string $url): string
+    {
+        $path = parse_url($url, PHP_URL_PATH) ?? '/';
+        $name = basename($path);
+        if ($name === '' || $name === '/') {
+            $name = 'sumber-tautan';
+        }
+
+        return pathinfo($name, PATHINFO_FILENAME) ?: 'sumber-tautan';
+    }
+
+    protected function sanitizeFileName(string $name): string
+    {
+        $name = preg_replace('/[^a-zA-Z0-9._-]/', '_', $name);
+        return Str::random(12).'_'.$name;
+    }
+}
