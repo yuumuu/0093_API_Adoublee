@@ -17,4 +17,10 @@ return [
     'login_failure_limit' => (int) env('LOGIN_FAILURE_LIMIT', 5),
     'login_failure_decay_minutes' => (int) env('LOGIN_FAILURE_DECAY_MINUTES', 15),
 
+    'ai_provider' => env('AI_PROVIDER', 'openai'),
+    'ai_base_url' => env('AI_BASE_URL', 'https://api.openai.com/v1'),
+    'ai_api_key' => env('AI_API_KEY', ''),
+    'ai_model' => env('AI_MODEL', 'gpt-4o-mini'),
+    'ai_timeout_seconds' => (int) env('AI_TIMEOUT_SECONDS', 30),
+
 ];

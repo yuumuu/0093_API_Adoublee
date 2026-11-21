@@ -30,7 +30,8 @@ abstract class BaseController extends Controller
 
     protected function authorizeOr404($ability, $model): void
     {
-        if (! Gate::allows($ability, $model) && ! $this->authUser()->isAdmin()) {
+        $user = $this->authUser();
+        if (! Gate::forUser($user)->allows($ability, $model) && ! $user->isAdmin()) {
             abort(404);
         }
     }

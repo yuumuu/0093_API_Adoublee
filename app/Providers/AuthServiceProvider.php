@@ -15,6 +15,7 @@ use App\Policies\SharePolicy;
 use App\Policies\SourcePolicy;
 use App\Policies\UserPolicy;
 use Illuminate\Foundation\Support\Providers\AuthServiceProvider as ServiceProvider;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 
 class AuthServiceProvider extends ServiceProvider
@@ -31,6 +32,8 @@ class AuthServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->registerPolicies();
+
+        Auth::extend('jwt', fn ($app, $name, array $config) => $app->make('auth.guard.jwt'));
 
         Gate::before(function (?User $user, string $ability): bool|null {
             if (! $user) {

@@ -49,10 +49,18 @@ class AuthService
         $passwordOk = $user && Hash::check($data['password'], $user->password);
 
         if (! $passwordOk || ! $user->isActive()) {
-            Cache::increment('auth.login.failures:email:'.$email);
-            Cache::put('auth.login.failures:email:'.$email, $emailFailures + 1, now()->addMinutes($decay));
-            Cache::increment('auth.login.failures:ip:'.$ip);
-            Cache::put('auth.login.failures:ip:'.$ip, $ipFailures + 1, now()->addMinutes($decay));
+            $emailKey = 'auth.login.failures:email:'.$email;
+            $ipKey = 'auth.login.failures:ip:'.$ip;
+
+            $newEmailCount = Cache::increment($emailKey);
+            if ($newEmailCount === 1) {
+                Cache::put($emailKey, 1, now()->addMinutes($decay));
+            }
+
+            $newIpCount = Cache::increment($ipKey);
+            if ($newIpCount === 1) {
+                Cache::put($ipKey, 1, now()->addMinutes($decay));
+            }
 
             $this->recordFailure($user?->id, $ip, $email);
 
@@ -155,13 +163,8 @@ class AuthService
             'target_type' => 'App\Models\User',
             'target_id' => $userId ?? 0,
             'ip' => $ip,
+            'created_at' => now(),
         ]);
-
-        $decay = (int) config('auth.login_failure_decay_minutes', 15);
-        Cache::put('auth.login.failures:ip:'.$ip, 1, now()->addMinutes($decay));
-        if ($email) {
-            Cache::put('auth.login.failures:email:'.strtolower($email), 1, now()->addMinutes($decay));
-        }
     }
 
     protected function clearFailures(string $ip, string $email): void

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Analysis;
 use App\Models\Config;
+use App\Models\Report;
 use App\Models\Source;
 use App\Models\User;
 use App\Jobs\ProcessAnalysis;
@@ -206,23 +207,26 @@ class AnalysisService
         // Langkah 6: payload AI (maksimal 20 baris sampel, tidak seluruh berkas).
         $samples = array_slice($rows, 0, config('adoublee.ai_sample_rows', 20));
 
-        // Langkah 7: panggil AI (timeout 30 detik, satu coba ulang).
-        $aiResult = $this->summarizeWithAi($stats, [
-            'key_columns' => $keyColumns,
-            'normalize_case' => $normalizeCase,
-            'normalize_trim' => $normalizeTrim,
-        ], $samples);
-
-        // Langkah 8: batas AI per user per hari (20). Jika tercapai, tanpa AI.
+        // Langkah 7 & 8: cek kuota AI per user per hari SEBELUM memanggil AI.
         $aiAllowed = $this->checkAiQuota($analysis->user_id);
-        if (! $aiAllowed) {
-            $aiResult['summary'] = null;
-            $aiResult['error'] = 'Batas permintaan AI per hari tercapai.';
-            $aiResult['model'] = null;
+        if ($aiAllowed) {
+            $aiResult = $this->summarizeWithAi($stats, [
+                'key_columns' => $keyColumns,
+                'normalize_case' => $normalizeCase,
+                'normalize_trim' => $normalizeTrim,
+            ], $samples);
+        } else {
+            $aiResult = [
+                'summary' => null,
+                'model' => null,
+                'error' => 'Batas permintaan AI per hari tercapai.',
+            ];
         }
 
         // Langkah 9: simpan report dan report_groups dalam satu transaksi.
-        DB::transaction(function () use ($analysis, $source, $config, $stats, $duplicateGroups, $aiResult) {
+        DB::transaction(function () use ($analysis, $stats, $duplicateGroups, $aiResult) {
+            Report::where('analysis_id', $analysis->id)->delete();
+
             $report = Report::create([
                 'analysis_id' => $analysis->id,
                 'user_id' => $analysis->user_id,
@@ -287,6 +291,10 @@ class AnalysisService
      */
     protected function groupDuplicates(array $rows, array $keyColumns, bool $normalizeCase, bool $normalizeTrim): array
     {
+        if (empty($keyColumns)) {
+            throw new \InvalidArgumentException('Minimal satu kolom kunci harus dipilih.');
+        }
+
         if (count($rows) === 0) {
             return [];
         }

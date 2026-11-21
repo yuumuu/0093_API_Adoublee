@@ -16,7 +16,7 @@ class SourceFactory extends Factory
             'user_id' => User::factory(),
             'type' => $this->faker->randomElement(['file', 'link']),
             'name' => $this->faker->word(),
-            'original_name' => $this->faker->fileName(),
+            'original_name' => $this->faker->word().'.csv',
             'storage_path' => null,
             'source_url' => null,
             'sheet_gid' => null,

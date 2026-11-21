@@ -15,7 +15,7 @@ return new class extends Migration
             $table->string('target_type');
             $table->unsignedBigInteger('target_id');
             $table->string('ip', 45)->nullable();
-            $table->timestamp('created_at');
+            $table->timestamp('created_at')->useCurrent();
 
             $table->index('actor_id');
             $table->index('action');

@@ -2,8 +2,6 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -23,8 +21,9 @@ class Share extends Model
     /** @use HasFactory<\Database\Factories\ShareFactory> */
     use HasFactory;
 
-    #[Fillable(['user_id', 'report_id', 'token_hash', 'expires_at', 'revoked_at'])]
-    #[Hidden(['token_hash'])]
+    protected $fillable = ['user_id', 'report_id', 'token_hash', 'expires_at', 'revoked_at'];
+
+    protected $hidden = ['token_hash'];
 
     protected $casts = [
         'expires_at' => 'datetime',

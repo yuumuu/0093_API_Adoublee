@@ -26,7 +26,9 @@ use Illuminate\Cache\RateLimiting\Limit;
 Route::prefix('v1')->name('api.v1.')->group(function () {
     // ---- Auth (tidak perlu autentikasi) ----
     Route::post('auth/register', [RegisterController::class, 'store'])->name('auth.register');
-    Route::post('auth/login', [LoginController::class, 'store'])->name('auth.login');
+    Route::post('auth/login', [LoginController::class, 'store'])
+        ->name('auth.login')
+        ->middleware('throttle:auth.login');
     Route::post('auth/refresh', [RefreshController::class, 'store'])->name('auth.refresh');
 
     // ---- Auth (butuh access token) ----
@@ -54,12 +56,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
     // ---- Admin (role admin) ----
     Route::middleware('jwt.admin')->group(function () {
-        Route::apiResource('admin/users', AdminUserController::class);
+        Route::apiResource('admin/users', AdminUserController::class)->names('admin.users');
         Route::post('admin/users/{user}/toggle-active', [AdminUserController::class, 'toggleActive'])->name('admin.users.toggle-active');
-        Route::apiResource('admin/sources', AdminSourceController::class);
-        Route::apiResource('admin/analyses', AdminAnalysisController::class);
-        Route::apiResource('admin/reports', AdminReportController::class);
-        Route::apiResource('admin/shares', AdminShareController::class);
+        Route::apiResource('admin/sources', AdminSourceController::class)->names('admin.sources');
+        Route::apiResource('admin/analyses', AdminAnalysisController::class)->names('admin.analyses');
+        Route::apiResource('admin/reports', AdminReportController::class)->names('admin.reports');
+        Route::apiResource('admin/shares', AdminShareController::class)->names('admin.shares');
         Route::post('admin/shares/{share}/revoke', [AdminShareController::class, 'revoke'])->name('admin.shares.revoke');
         Route::get('admin/audit-logs', [AdminAuditLogController::class, 'index'])->name('admin.audit-logs.index');
     });

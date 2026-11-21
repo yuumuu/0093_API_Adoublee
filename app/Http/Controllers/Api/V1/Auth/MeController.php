@@ -14,10 +14,10 @@ class MeController extends BaseController
         return new UserResource($this->authUser());
     }
 
-    public function update(UpdateMeRequest $request, Request $input)
+    public function update(UpdateMeRequest $request)
     {
         $user = $this->authUser();
-        $validated = $input->validated();
+        $validated = $request->validated();
         $user->update(['name' => $validated['name'] ?? $user->name]);
 
         return new UserResource($user);

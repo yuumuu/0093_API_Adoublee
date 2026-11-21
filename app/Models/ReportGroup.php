@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -21,7 +20,7 @@ class ReportGroup extends Model
     /** @use HasFactory<\Database\Factories\ReportGroupFactory> */
     use HasFactory;
 
-    #[Fillable(['report_id', 'key_value', 'row_numbers', 'row_count'])]
+    protected $fillable = ['report_id', 'key_value', 'row_numbers', 'row_count'];
 
     protected $casts = [
         'row_numbers' => 'array',

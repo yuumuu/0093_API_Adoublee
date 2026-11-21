@@ -51,7 +51,7 @@ class ReportService
         $report->delete();
     }
 
-    public function groups(Report $report, int $perPage): \Illuminate\Contracts\Pagination\Paginator
+    public function groups(Report $report, int $perPage): \Illuminate\Contracts\Pagination\CursorPaginator
     {
         return $report->groups()->orderBy('id')->cursorPaginate($perPage);
     }

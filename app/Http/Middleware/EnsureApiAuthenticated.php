@@ -21,6 +21,8 @@ class EnsureApiAuthenticated
             );
         }
 
+        Auth::shouldUse('jwt');
+
         return $next($request);
     }
 }

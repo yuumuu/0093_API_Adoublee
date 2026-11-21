@@ -16,6 +16,7 @@ class AuditService
             'target_type' => $targetType,
             'target_id' => $targetId,
             'ip' => $request->ip(),
+            'created_at' => now(),
         ]);
     }
 

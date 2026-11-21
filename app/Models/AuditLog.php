@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * @property int $id
@@ -19,11 +20,16 @@ class AuditLog extends Model
     /** @use HasFactory<\Database\Factories\AuditLogFactory> */
     use HasFactory;
 
-    protected $fillable = ['actor_id', 'action', 'target_type', 'target_id', 'ip'];
+    protected $fillable = ['actor_id', 'action', 'target_type', 'target_id', 'ip', 'created_at'];
 
     protected $casts = [
         'created_at' => 'datetime',
     ];
 
     public $timestamps = false;
+
+    public function actor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'actor_id');
+    }
 }

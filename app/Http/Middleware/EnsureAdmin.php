@@ -22,7 +22,9 @@ class EnsureAdmin
             );
         }
 
-        if (! Gate::allows('admin.access')) {
+        Auth::shouldUse('jwt');
+
+        if (! Gate::forUser(Auth::guard('jwt')->user())->allows('admin.access')) {
             return ApiProblem::respond(
                 403,
                 'Forbidden',

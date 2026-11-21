@@ -16,9 +16,6 @@ use ZipArchive;
 
 class SourceService
 {
-    private const MAX_ROWS = 10000;
-    private const MAX_COLUMNS = 50;
-    private const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
     private const ALLOWED_EXTENSIONS = ['csv', 'xlsx'];
 
     private Client $http;
@@ -26,6 +23,23 @@ class SourceService
     public function __construct(Client $http)
     {
         $this->http = $http;
+    }
+
+    protected function maxRows(): int
+    {
+        return app()->bound('config') ? (int) config('adoublee.max_rows', 10000) : 10000;
+    }
+
+    protected function maxColumns(): int
+    {
+        return app()->bound('config') ? (int) config('adoublee.max_columns', 50) : 50;
+    }
+
+    protected function maxSizeBytes(): int
+    {
+        $kb = app()->bound('config') ? (int) config('adoublee.max_upload_size_kb', 10240) : 10240;
+
+        return $kb * 1024;
     }
 
     /**
@@ -55,7 +69,7 @@ class SourceService
             throw new \InvalidArgumentException('Hanya berkas .csv dan .xlsx yang diperbolehkan.');
         }
 
-        if ($file->getSize() > self::MAX_SIZE_BYTES) {
+        if ($file->getSize() > $this->maxSizeBytes()) {
             throw new \InvalidArgumentException('Ukuran berkas maksimal 10 MB.');
         }
 
@@ -177,8 +191,8 @@ class SourceService
         }
 
         $columns = array_map(fn ($c) => $c !== null ? (string) $c : '', $rows[0] ?? []);
-        if (count($columns) > self::MAX_COLUMNS) {
-            throw new \InvalidArgumentException('Maksimal 50 kolom. Ditemukan '.count($columns).' kolom.');
+        if (count($columns) > $this->maxColumns()) {
+            throw new \InvalidArgumentException('Maksimal '.$this->maxColumns().' kolom. Ditemukan '.count($columns).' kolom.');
         }
 
         $dataRowCount = count($rows) > 0 ? count($rows) - 1 : 0;
@@ -212,8 +226,8 @@ class SourceService
             $rows = [];
             while (($row = fgetcsv($handle)) !== false) {
                 $rows[] = array_map(fn ($c) => $c !== null ? (string) $c : '', $row);
-                if (count($rows) > self::MAX_ROWS + 1) {
-                    throw new \InvalidArgumentException('Maksimal 10.000 baris. Melebihi batas.');
+                if (count($rows) > $this->maxRows() + 1) {
+                    throw new \InvalidArgumentException('Maksimal '.$this->maxRows().' baris. Melebihi batas.');
                 }
             }
 
@@ -240,11 +254,11 @@ class SourceService
                     $cells = [];
                     preg_match_all('/<c[^>]*r="([^"]+)"[^>]*>(.*?)<\/c>/s', $match[1], $cellMatches, PREG_SET_ORDER);
                     foreach ($cellMatches as $cell) {
-                        $cells[] = $this->cellValue($cell[2] ?? '', $sharedStrings);
+                        $cells[] = $this->cellValue($cell[0] ?? '', $sharedStrings);
                     }
                     $rows[] = $cells;
-                    if (count($rows) > self::MAX_ROWS + 1) {
-                        throw new \InvalidArgumentException('Maksimal 10.000 baris. Melebihi batas.');
+                    if (count($rows) > $this->maxRows() + 1) {
+                        throw new \InvalidArgumentException('Maksimal '.$this->maxRows().' baris. Melebihi batas.');
                     }
                 }
             }
@@ -319,54 +333,53 @@ class SourceService
     /**
      * Unduh konten tautan dengan perlindungan SSRF.
      */
-    protected function fetchWithSsrfGuard(string $url): string
+    public function fetchWithSsrfGuard(string $url): string
     {
-        $maxSize = self::MAX_SIZE_BYTES;
-        $readSoFar = 0;
-
-        $middleware = Middleware::redirect(
-            function (array $history, ResponseInterface $response) use ($url): ?RequestInterface {
-                $nextUrl = $response->getHeaderLine('Location');
-                if (! $nextUrl) {
-                    return null;
-                }
-
-                $resolved = $this->resolveRedirectTarget($url, $nextUrl);
-                $this->ensureSsrfSafe($resolved);
-
-                return $this->http->createRequest('GET', $resolved);
-            },
-            3
-        );
-
-        // Build a client with redirect middleware manually.
-        $stack = \GuzzleHttp\HandlerStack::create(new \GuzzleHttp\Handler\CurlHandler());
-        $stack->push($middleware, 'redirect');
-        $client = new Client(['handler' => $stack, 'timeout' => 15]);
+        $maxSize = $this->maxSizeBytes();
+        $maxRedirects = 3;
+        $currentUrl = $url;
 
         try {
-            $response = $client->request('GET', $url, [
-                'timeout' => 15,
-                'on_headers' => function (ResponseInterface $response) use ($url) {
-                    $this->ensureSsrfSafe($url);
-                    $this->enforceContentLength($response);
-                },
-                'on_progress' => null,
-            ]);
+            for ($hop = 0; $hop <= $maxRedirects; $hop++) {
+                $this->ensureSsrfSafe($currentUrl);
 
-            $body = $response->getBody();
-            $body->rewind();
-            $data = '';
-            while (! $body->eof()) {
-                $chunk = $body->read(8192);
-                $readSoFar += strlen($chunk);
-                if ($readSoFar > $maxSize) {
-                    throw new \RuntimeException('Ukuran respons melebihi 10 MB batas baca.');
+                $response = $this->http->request('GET', $currentUrl, [
+                    'allow_redirects' => false,
+                    'timeout' => 15,
+                    'on_headers' => function (ResponseInterface $response) use ($currentUrl) {
+                        $this->ensureSsrfSafe($currentUrl);
+                        $this->enforceContentLength($response);
+                    },
+                ]);
+
+                $status = $response->getStatusCode();
+                if ($status >= 300 && $status < 400 && $response->hasHeader('Location')) {
+                    if ($hop === $maxRedirects) {
+                        throw new \RuntimeException('Terlalu banyak redirect (maksimal 3).');
+                    }
+
+                    $nextUrl = $response->getHeaderLine('Location');
+                    $currentUrl = $this->resolveRedirectTarget($currentUrl, $nextUrl);
+                    continue;
                 }
-                $data .= $chunk;
+
+                $body = $response->getBody();
+                $body->rewind();
+                $readSoFar = 0;
+                $data = '';
+                while (! $body->eof()) {
+                    $chunk = $body->read(8192);
+                    $readSoFar += strlen($chunk);
+                    if ($readSoFar > $maxSize) {
+                        throw new \RuntimeException('Ukuran respons melebihi 10 MB batas baca.');
+                    }
+                    $data .= $chunk;
+                }
+
+                return $data;
             }
 
-            return $data;
+            throw new \RuntimeException('Terlalu banyak redirect (maksimal 3).');
         } catch (RequestException $e) {
             throw new \RuntimeException('Gagal mengunduh tautan: '.$e->getMessage());
         }
@@ -389,33 +402,30 @@ class SourceService
         return $target;
     }
 
-    protected function ensureSsrfSafe(string $url): void
+    public function ensureSsrfSafe(string $url): void
     {
         $parts = parse_url($url);
-        $scheme = strtolower($parts['scheme'] ?? 'https');
+        $scheme = strtolower($parts['scheme'] ?? '');
         if ($scheme !== 'https') {
             throw new \RuntimeException('Skema HTTP tidak diperbolehkan (SSRF protection).');
         }
 
-        $host = $parts['host'] ?? '';
+        $host = trim($parts['host'] ?? '', '[]');
         if ($host === '') {
             throw new \RuntimeException('Host tidak valid.');
         }
 
-        $ip = gethostbyname($host);
-        if ($ip === $host || $ip === '127.0.0.1') {
-            // Could not resolve or resolved to loopback via gethostbyname fallback
-            if ($ip === $host) {
+        if (filter_var($host, FILTER_VALIDATE_IP)) {
+            $ips = [$host];
+        } else {
+            $ips = gethostbynamel($host);
+            if ($ips === false || count($ips) === 0) {
                 throw new \RuntimeException('Tidak dapat resolve host.');
             }
         }
 
-        if ($this->isBlockedIp($ip)) {
-            throw new \RuntimeException('Tujuan alamat IP pribadi/loopback tidak diperbolehkan (SSRF protection).');
-        }
-
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
-            if ($this->isBlockedIpV6($ip)) {
+        foreach ($ips as $ip) {
+            if ($this->isBlockedIp($ip) || (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) && $this->isBlockedIpV6($ip))) {
                 throw new \RuntimeException('Tujuan alamat IP pribadi/loopback tidak diperbolehkan (SSRF protection).');
             }
         }
@@ -469,7 +479,7 @@ class SourceService
     protected function enforceContentLength(ResponseInterface $response): void
     {
         $length = $response->getHeaderLine('Content-Length');
-        if ($length !== '' && (int) $length > self::MAX_SIZE_BYTES) {
+        if ($length !== '' && (int) $length > $this->maxSizeBytes()) {
             throw new \RuntimeException('Ukuran respons melebihi 10 MB.');
         }
     }

@@ -3,17 +3,18 @@
 namespace App\Auth;
 
 use App\Models\User;
+use App\Services\JwtService;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\Auth\UserProvider;
 use Illuminate\Http\Request;
-use App\Services\JwtService;
 
 class JwtGuard implements Guard
 {
     protected UserProvider $userProvider;
     protected JwtService $jwt;
     protected Request $request;
-    protected ?User $user = null;
+    protected ?Authenticatable $user = null;
     protected ?bool $checked = null;
 
     public function __construct(UserProvider $userProvider, JwtService $jwt, Request $request)
@@ -23,8 +24,15 @@ class JwtGuard implements Guard
         $this->request = $request;
     }
 
-    public function user(): ?User
+    public function user(): ?Authenticatable
     {
+        $currentRequest = app('request');
+        if ($this->request !== $currentRequest) {
+            $this->request = $currentRequest;
+            $this->checked = false;
+            $this->user = null;
+        }
+
         if ($this->checked) {
             return $this->user;
         }
@@ -65,7 +73,12 @@ class JwtGuard implements Guard
         return false;
     }
 
-    public function setUser(User $user): static
+    public function hasUser(): bool
+    {
+        return $this->user !== null;
+    }
+
+    public function setUser(Authenticatable $user): static
     {
         $this->user = $user;
         $this->checked = true;

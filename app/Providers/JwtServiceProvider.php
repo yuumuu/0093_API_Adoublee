@@ -37,12 +37,6 @@ class JwtServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        $this->app->extend('auth', function ($auth) {
-            $auth->extend('jwt', function ($app, $name, array $config) {
-                return $app->make('auth.guard.jwt');
-            });
-
-            return $auth;
-        });
+        // Guard 'jwt' didaftarkan di AuthServiceProvider::boot().
     }
 }

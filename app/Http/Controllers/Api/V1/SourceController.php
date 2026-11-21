@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Requests\Api\V1\StoreSourceRequest;
 use App\Http\Requests\Api\V1\UpdateSourceRequest;
 use App\Http\Resources\Api\V1\SourceResource;
+use App\Http\Support\ApiProblem;
 use App\Models\Source;
 use App\Services\AuditService;
 use App\Services\SourceService;
@@ -40,7 +41,17 @@ class SourceController extends BaseController
         $this->authorizeOr404('create', Source::class);
 
         $file = $request->file('file');
-        $source = $sourceService->store($this->authUser(), $request->validated(), $file);
+
+        try {
+            $source = $sourceService->store($this->authUser(), $request->validated(), $file);
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            return ApiProblem::respond(
+                422,
+                'Unprocessable Entity',
+                $e->getMessage(),
+                'https://adoublee.api/problems/validation-error',
+            );
+        }
 
         $auditService->write($this->authUser(), 'source.created', Source::class, $source->id, $request);
 

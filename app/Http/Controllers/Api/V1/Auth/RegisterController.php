@@ -18,6 +18,7 @@ class RegisterController extends BaseController
             'access_token' => $result['access_token'],
             'refresh_token' => $result['refresh_token'],
             'expires_in' => $result['expires_in'],
+            'token_type' => 'Bearer',
         ], 201);
     }
 }

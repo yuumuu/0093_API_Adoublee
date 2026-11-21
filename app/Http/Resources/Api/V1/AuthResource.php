@@ -10,9 +10,9 @@ class AuthResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'access_token' => $this->access_token,
-            'refresh_token' => $this->refresh_token,
-            'expires_in' => $this->expires_in,
+            'access_token' => data_get($this->resource, 'access_token'),
+            'refresh_token' => data_get($this->resource, 'refresh_token'),
+            'expires_in' => data_get($this->resource, 'expires_in'),
             'token_type' => 'Bearer',
         ];
     }
