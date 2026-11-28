@@ -1,0 +1,1038 @@
+openapi: 3.0.3
+info:
+  title: Adoublee REST API
+  version: 1.0.0
+  description: >
+    REST API untuk deteksi duplikasi data tabular (CSV, XLSX, Google Sheets / tautan HTTPS)
+    dengan normalisasi kolom kunci, ringkasan AI opsional, tautan berbagi publik,
+    dan kontrol akses berbasis peran (user & admin).
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Local development server
+
+security:
+  - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    CursorParam:
+      name: cursor
+      in: query
+      schema:
+        type: string
+      description: Cursor untuk pagination berikutnya
+    PerPageParam:
+      name: per_page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+      description: Jumlah item per halaman (maksimal 50)
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+          example: Unprocessable Entity
+        status:
+          type: integer
+          example: 422
+        detail:
+          type: string
+          example: Email telah terdaftar.
+        instance:
+          type: string
+          nullable: true
+
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [user, admin]
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    AuthTokens:
+      type: object
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        expires_in:
+          type: integer
+          example: 900
+        token_type:
+          type: string
+          example: Bearer
+
+    Source:
+      type: object
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+          enum: [file, link]
+        name:
+          type: string
+        original_name:
+          type: string
+          nullable: true
+        source_url:
+          type: string
+          nullable: true
+        columns:
+          type: array
+          items:
+            type: string
+        row_count:
+          type: integer
+        status:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    Config:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        key_columns:
+          type: array
+          items:
+            type: string
+        normalize_case:
+          type: boolean
+        normalize_trim:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    Analysis:
+      type: object
+      properties:
+        id:
+          type: integer
+        source_id:
+          type: integer
+        config_id:
+          type: integer
+        label:
+          type: string
+        status:
+          type: string
+          enum: [queued, processing, done, failed]
+        error_message:
+          type: string
+          nullable: true
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    Report:
+      type: object
+      properties:
+        id:
+          type: integer
+        analysis_id:
+          type: integer
+        title:
+          type: string
+        summary:
+          type: string
+          nullable: true
+        duplicate_group_count:
+          type: integer
+        affected_row_count:
+          type: integer
+        ai_model:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    ReportGroup:
+      type: object
+      properties:
+        id:
+          type: integer
+        key_value:
+          type: string
+        row_numbers:
+          type: array
+          items:
+            type: integer
+        row_count:
+          type: integer
+
+    Share:
+      type: object
+      properties:
+        id:
+          type: integer
+        report_id:
+          type: integer
+        expires_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    AuditLog:
+      type: object
+      properties:
+        id:
+          type: integer
+        actor_id:
+          type: integer
+          nullable: true
+        action:
+          type: string
+        target_type:
+          type: string
+        target_id:
+          type: integer
+        ip:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+  responses:
+    Problem401:
+      description: Tidak terautentikasi
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem403:
+      description: Akses ditolak
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem404:
+      description: Resource tidak ditemukan
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem409:
+      description: Konflik state resource
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem422:
+      description: Validasi gagal
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem429:
+      description: Terlalu banyak permintaan
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Registrasi akun baru
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password, password_confirmation]
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+                password_confirmation: { type: string }
+      responses:
+        '201':
+          description: Berhasil registrasi
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/AuthTokens'
+                  - type: object
+                    properties:
+                      user: { $ref: '#/components/schemas/User' }
+        '422': { $ref: '#/components/responses/Problem422' }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Login dan dapatkan access JWT + refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200':
+          description: Login berhasil
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthTokens' }
+        '401': { $ref: '#/components/responses/Problem401' }
+        '429': { $ref: '#/components/responses/Problem429' }
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Rotasi refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        '200':
+          description: Token baru diterbitkan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthTokens' }
+        '401': { $ref: '#/components/responses/Problem401' }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Logout dan cabut seluruh refresh token
+      responses:
+        '204': { description: Berhasil logout }
+        '401': { $ref: '#/components/responses/Problem401' }
+
+  /me:
+    get:
+      tags: [User]
+      summary: Ambil profil pengguna saat ini
+      responses:
+        '200':
+          description: Profil pengguna
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Problem401' }
+    patch:
+      tags: [User]
+      summary: Perbarui nama profil pengguna saat ini
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+      responses:
+        '200':
+          description: Profil diperbarui
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/User' }
+        '422': { $ref: '#/components/responses/Problem422' }
+
+  /history:
+    get:
+      tags: [History]
+      summary: Riwayat analisis milik pengguna
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        '200': { description: Daftar riwayat analisis }
+
+  /history/{analysis}:
+    delete:
+      tags: [History]
+      summary: Sembunyikan analisis dari riwayat
+      parameters:
+        - name: analysis
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204': { description: Berhasil dihapus dari riwayat }
+        '404': { $ref: '#/components/responses/Problem404' }
+
+  /sources:
+    get:
+      tags: [Sources]
+      summary: Daftar sumber data milik pengguna
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        '200': { description: Daftar sumber }
+    post:
+      tags: [Sources]
+      summary: Unggah berkas CSV/XLSX atau daftarkan tautan HTTPS/Google Sheets
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+                source_url: { type: string, format: uri }
+      responses:
+        '201':
+          description: Sumber dibuat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Source' }
+        '422': { $ref: '#/components/responses/Problem422' }
+
+  /sources/{source}:
+    get:
+      tags: [Sources]
+      summary: Detail sumber
+      parameters:
+        - name: source
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Detail sumber }
+        '404': { $ref: '#/components/responses/Problem404' }
+    patch:
+      tags: [Sources]
+      summary: Ubah nama sumber
+      parameters:
+        - name: source
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+      responses:
+        '200': { description: Sumber diperbarui }
+        '404': { $ref: '#/components/responses/Problem404' }
+    delete:
+      tags: [Sources]
+      summary: Hapus sumber
+      parameters:
+        - name: source
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204': { description: Sumber dihapus }
+        '404': { $ref: '#/components/responses/Problem404' }
+        '409': { $ref: '#/components/responses/Problem409' }
+
+  /configs:
+    get:
+      tags: [Configs]
+      summary: Daftar konfigurasi deteksi duplikat
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        '200': { description: Daftar konfigurasi }
+    post:
+      tags: [Configs]
+      summary: Buat konfigurasi baru
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, key_columns]
+              properties:
+                name: { type: string }
+                key_columns:
+                  type: array
+                  items: { type: string }
+                normalize_case: { type: boolean }
+                normalize_trim: { type: boolean }
+      responses:
+        '201': { description: Konfigurasi dibuat }
+        '422': { $ref: '#/components/responses/Problem422' }
+
+  /configs/{config}:
+    get:
+      tags: [Configs]
+      summary: Detail konfigurasi
+      parameters:
+        - name: config
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Detail konfigurasi }
+        '404': { $ref: '#/components/responses/Problem404' }
+    patch:
+      tags: [Configs]
+      summary: Perbarui konfigurasi
+      parameters:
+        - name: config
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Konfigurasi diperbarui }
+        '404': { $ref: '#/components/responses/Problem404' }
+    delete:
+      tags: [Configs]
+      summary: Hapus konfigurasi
+      parameters:
+        - name: config
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204': { description: Konfigurasi dihapus }
+        '404': { $ref: '#/components/responses/Problem404' }
+
+  /analyses:
+    get:
+      tags: [Analyses]
+      summary: Daftar analisis milik pengguna
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        '200': { description: Daftar analisis }
+    post:
+      tags: [Analyses]
+      summary: Jalankan analisis baru (antre job)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source_id, config_id, ai_consent]
+              properties:
+                source_id: { type: integer }
+                config_id: { type: integer }
+                ai_consent: { type: boolean }
+      responses:
+        '202': { description: Analisis diantrekan }
+        '422': { $ref: '#/components/responses/Problem422' }
+
+  /analyses/{analysis}:
+    get:
+      tags: [Analyses]
+      summary: Detail analisis
+      parameters:
+        - name: analysis
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Detail analisis }
+        '404': { $ref: '#/components/responses/Problem404' }
+    patch:
+      tags: [Analyses]
+      summary: Perbarui label atau config analisis (memicu requeue jika config berubah)
+      parameters:
+        - name: analysis
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Analisis diperbarui }
+        '404': { $ref: '#/components/responses/Problem404' }
+        '409': { $ref: '#/components/responses/Problem409' }
+    delete:
+      tags: [Analyses]
+      summary: Hapus analisis
+      parameters:
+        - name: analysis
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204': { description: Analisis dihapus }
+        '404': { $ref: '#/components/responses/Problem404' }
+        '409': { $ref: '#/components/responses/Problem409' }
+
+  /analyses/{analysis}/retry:
+    post:
+      tags: [Analyses]
+      summary: Ulangi analisis yang berstatus failed
+      parameters:
+        - name: analysis
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '202': { description: Analisis diantrekan ulang }
+        '404': { $ref: '#/components/responses/Problem404' }
+        '409': { $ref: '#/components/responses/Problem409' }
+
+  /reports:
+    get:
+      tags: [Reports]
+      summary: Daftar laporan duplikasi
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        '200': { description: Daftar laporan }
+
+  /reports/{report}:
+    get:
+      tags: [Reports]
+      summary: Detail laporan
+      parameters:
+        - name: report
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Detail laporan }
+        '404': { $ref: '#/components/responses/Problem404' }
+    patch:
+      tags: [Reports]
+      summary: Perbarui judul laporan
+      parameters:
+        - name: report
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Laporan diperbarui }
+        '404': { $ref: '#/components/responses/Problem404' }
+    delete:
+      tags: [Reports]
+      summary: Hapus laporan
+      parameters:
+        - name: report
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204': { description: Laporan dihapus }
+        '404': { $ref: '#/components/responses/Problem404' }
+
+  /reports/{report}/groups:
+    get:
+      tags: [Reports]
+      summary: Daftar grup duplikat dalam laporan
+      parameters:
+        - name: report
+          in: path
+          required: true
+          schema: { type: integer }
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        '200': { description: Daftar grup duplikat }
+        '404': { $ref: '#/components/responses/Problem404' }
+
+  /reports/{report}/export:
+    get:
+      tags: [Reports]
+      summary: Ekspor laporan ke CSV
+      parameters:
+        - name: report
+          in: path
+          required: true
+          schema: { type: integer }
+        - name: format
+          in: query
+          schema: { type: string, enum: [csv], default: csv }
+      responses:
+        '200':
+          description: Berkas CSV
+          content:
+            text/csv:
+              schema: { type: string }
+        '404': { $ref: '#/components/responses/Problem404' }
+
+  /shares:
+    get:
+      tags: [Shares]
+      summary: Daftar tautan berbagi
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        '200': { description: Daftar share }
+    post:
+      tags: [Shares]
+      summary: Buat tautan berbagi publik (token plain hanya dikembalikan sekali)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [report_id, expires_in_days]
+              properties:
+                report_id: { type: integer }
+                expires_in_days: { type: integer, enum: [1, 7, 30] }
+      responses:
+        '201': { description: Share dibuat }
+        '422': { $ref: '#/components/responses/Problem422' }
+
+  /shares/{share}:
+    get:
+      tags: [Shares]
+      summary: Detail share
+      parameters:
+        - name: share
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Detail share }
+        '404': { $ref: '#/components/responses/Problem404' }
+    patch:
+      tags: [Shares]
+      summary: Perbarui masa berlaku share
+      parameters:
+        - name: share
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Share diperbarui }
+        '404': { $ref: '#/components/responses/Problem404' }
+
+  /shares/{share}/revoke:
+    post:
+      tags: [Shares]
+      summary: Cabut tautan berbagi
+      parameters:
+        - name: share
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Share dicabut }
+        '404': { $ref: '#/components/responses/Problem404' }
+
+  /public/shares/{token}:
+    get:
+      tags: [Public]
+      security: []
+      summary: Akses laporan publik via token share (rate limit 60/menit/IP)
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Data laporan publik }
+        '404': { $ref: '#/components/responses/Problem404' }
+        '429': { $ref: '#/components/responses/Problem429' }
+
+  /admin/users:
+    get:
+      tags: [Admin]
+      summary: Daftar seluruh pengguna
+      responses:
+        '200': { description: Daftar pengguna }
+        '403': { $ref: '#/components/responses/Problem403' }
+    post:
+      tags: [Admin]
+      summary: Buat pengguna baru oleh admin
+      responses:
+        '201': { description: Pengguna dibuat }
+        '403': { $ref: '#/components/responses/Problem403' }
+
+  /admin/users/{user}:
+    get:
+      tags: [Admin]
+      summary: Detail pengguna
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Detail pengguna }
+    patch:
+      tags: [Admin]
+      summary: Perbarui pengguna
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Pengguna diperbarui }
+    delete:
+      tags: [Admin]
+      summary: Hapus pengguna
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204': { description: Pengguna dihapus }
+        '409': { $ref: '#/components/responses/Problem409' }
+
+  /admin/users/{user}/toggle-active:
+    post:
+      tags: [Admin]
+      summary: Aktifkan / nonaktifkan akun pengguna
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Status akun diubah }
+        '409': { $ref: '#/components/responses/Problem409' }
+
+  /admin/sources:
+    get:
+      tags: [Admin]
+      summary: Daftar seluruh sumber (filter user_id opsional)
+      responses:
+        '200': { description: Daftar sumber }
+  /admin/sources/{source}:
+    get:
+      tags: [Admin]
+      summary: Detail sumber (admin)
+      parameters:
+        - name: source
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Detail sumber }
+    patch:
+      tags: [Admin]
+      summary: Perbarui sumber (admin)
+      parameters:
+        - name: source
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Sumber diperbarui }
+    delete:
+      tags: [Admin]
+      summary: Hapus sumber (admin)
+      parameters:
+        - name: source
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204': { description: Sumber dihapus }
+
+  /admin/analyses:
+    get:
+      tags: [Admin]
+      summary: Daftar seluruh analisis (filter user_id opsional)
+      responses:
+        '200': { description: Daftar analisis }
+  /admin/analyses/{analysis}:
+    get:
+      tags: [Admin]
+      summary: Detail analisis (admin)
+      parameters:
+        - name: analysis
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Detail analisis }
+    patch:
+      tags: [Admin]
+      summary: Perbarui analisis (admin)
+      parameters:
+        - name: analysis
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Analisis diperbarui }
+    delete:
+      tags: [Admin]
+      summary: Hapus analisis (admin)
+      parameters:
+        - name: analysis
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204': { description: Analisis dihapus }
+
+  /admin/reports:
+    get:
+      tags: [Admin]
+      summary: Daftar seluruh laporan (filter user_id opsional)
+      responses:
+        '200': { description: Daftar laporan }
+  /admin/reports/{report}:
+    get:
+      tags: [Admin]
+      summary: Detail laporan (admin)
+      parameters:
+        - name: report
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Detail laporan }
+    patch:
+      tags: [Admin]
+      summary: Perbarui laporan (admin)
+      parameters:
+        - name: report
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Laporan diperbarui }
+    delete:
+      tags: [Admin]
+      summary: Hapus laporan (admin)
+      parameters:
+        - name: report
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204': { description: Laporan dihapus }
+
+  /admin/shares:
+    get:
+      tags: [Admin]
+      summary: Daftar seluruh share (filter user_id opsional)
+      responses:
+        '200': { description: Daftar share }
+  /admin/shares/{share}:
+    get:
+      tags: [Admin]
+      summary: Detail share (admin)
+      parameters:
+        - name: share
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Detail share }
+    patch:
+      tags: [Admin]
+      summary: Perbarui share (admin)
+      parameters:
+        - name: share
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Share diperbarui }
+    delete:
+      tags: [Admin]
+      summary: Hapus share (admin)
+      parameters:
+        - name: share
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204': { description: Share dihapus }
+  /admin/shares/{share}/revoke:
+    post:
+      tags: [Admin]
+      summary: Cabut share (admin)
+      parameters:
+        - name: share
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Share dicabut }
+
+  /admin/audit-logs:
+    get:
+      tags: [Admin]
+      summary: Daftar catatan audit
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        '200': { description: Daftar audit log }

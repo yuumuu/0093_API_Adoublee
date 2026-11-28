@@ -44,7 +44,10 @@ expect()->extend('toBeOne', function () {
 |
 */
 
-function something()
+function jwtFor(\App\Models\User $user): string
 {
-    // ..
+    return app(\App\Services\JwtService::class)->encode([
+        'sub' => $user->id,
+        'role' => $user->role,
+    ]);
 }

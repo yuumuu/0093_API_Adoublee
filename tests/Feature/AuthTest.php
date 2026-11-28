@@ -35,7 +35,7 @@ it('rejects registration with validation errors', function () {
     $response = $this->postJson("{$this->baseUrl}/auth/register", []);
 
     $response->assertStatus(422)
-        ->assertJsonContentType('application/problem+json')
+        ->assertHeader('Content-Type', 'application/problem+json')
         ->assertJsonStructure(['type', 'title', 'status', 'detail']);
 });
 
@@ -84,7 +84,7 @@ it('rejects login with invalid credentials', function () {
     ]);
 
     $response->assertStatus(401)
-        ->assertJsonContentType('application/problem+json');
+        ->assertHeader('Content-Type', 'application/problem+json');
 });
 
 it('rejects login for inactive account', function () {
@@ -120,7 +120,7 @@ it('enforces login rate limit per email and per IP', function () {
     ]);
 
     $response->assertStatus(429)
-        ->assertJsonContentType('application/problem+json');
+        ->assertHeader('Content-Type', 'application/problem+json');
 });
 
 it('rotates refresh token and invalidates the old one', function () {
@@ -163,7 +163,7 @@ it('logs out and revokes refresh tokens', function () {
     $token = app(\App\Services\JwtService::class)->encode(['sub' => $user->id, 'role' => $user->role]);
 
     $response = $this->withHeader('Authorization', 'Bearer '.$token)
-        ->deleteJson("{$this->baseUrl}/auth/logout");
+        ->postJson("{$this->baseUrl}/auth/logout");
 
     $response->assertStatus(204);
 });

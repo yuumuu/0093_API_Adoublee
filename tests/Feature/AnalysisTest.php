@@ -1,0 +1,149 @@
+<?php
+
+use App\Contracts\AiSummarizer;
+use App\Jobs\ProcessAnalysis;
+use App\Models\Analysis;
+use App\Models\Config;
+use App\Models\Report;
+use App\Models\Source;
+use App\Models\User;
+use App\Services\Ai\FakeAiSummarizer;
+use App\Services\AnalysisService;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+
+beforeEach(function () {
+    $this->baseUrl = '/api/v1';
+    Storage::fake('private');
+});
+
+it('dispatches ProcessAnalysis job when creating an analysis', function () {
+    Queue::fake();
+
+    $user = User::factory()->create();
+    $source = Source::factory()->create(['user_id' => $user->id]);
+    $config = Config::factory()->create(['user_id' => $user->id]);
+
+    $response = $this->withHeader('Authorization', 'Bearer '.jwtFor($user))
+        ->postJson("{$this->baseUrl}/analyses", [
+            'source_id' => $source->id,
+            'config_id' => $config->id,
+            'ai_consent' => true,
+        ]);
+
+    $response->assertStatus(202)
+        ->assertJsonPath('status', 'queued');
+
+    Queue::assertPushed(ProcessAnalysis::class);
+});
+
+it('groups duplicates accurately with trim and lowercase normalization', function () {
+    $user = User::factory()->create();
+    $csv = "email,name\n  Alice@Example.com ,Alice 1\nalice@example.com,Alice 2\nbob@example.com,Bob\n";
+    Storage::disk('private')->put('sources/test.csv', $csv);
+
+    $source = Source::factory()->create([
+        'user_id' => $user->id,
+        'type' => 'file',
+        'storage_path' => 'sources/test.csv',
+        'columns' => ['email', 'name'],
+        'row_count' => 3,
+    ]);
+
+    $config = Config::factory()->create([
+        'user_id' => $user->id,
+        'key_columns' => ['email'],
+        'normalize_case' => true,
+        'normalize_trim' => true,
+    ]);
+
+    $analysis = Analysis::factory()->create([
+        'user_id' => $user->id,
+        'source_id' => $source->id,
+        'config_id' => $config->id,
+        'status' => 'queued',
+    ]);
+
+    app(AnalysisService::class)->process($analysis);
+
+    $analysis->refresh();
+    expect($analysis->status)->toBe('done');
+
+    $report = Report::where('analysis_id', $analysis->id)->first();
+    expect($report)->not->toBeNull();
+    expect($report->duplicate_group_count)->toBe(1);
+    expect($report->affected_row_count)->toBe(2);
+    expect($report->groups()->first()->row_numbers)->toBe([1, 2]);
+});
+
+it('enforces daily AI quota without calling AI after limit', function () {
+    config(['adoublee.ai_requests_per_user_per_day' => 2]);
+
+    $user = User::factory()->create();
+    Storage::disk('private')->put('sources/quota.csv', "email\na@b.com\na@b.com\n");
+    $source = Source::factory()->create(['user_id' => $user->id, 'type' => 'file', 'storage_path' => 'sources/quota.csv']);
+    $config = Config::factory()->create(['user_id' => $user->id, 'key_columns' => ['email']]);
+
+    $service = app(AnalysisService::class);
+
+    for ($i = 1; $i <= 3; $i++) {
+        $analysis = Analysis::factory()->create([
+            'user_id' => $user->id,
+            'source_id' => $source->id,
+            'config_id' => $config->id,
+            'status' => 'queued',
+        ]);
+        $service->process($analysis);
+        $analysis->refresh();
+
+        $report = Report::where('analysis_id', $analysis->id)->first();
+        if ($i <= 2) {
+            expect($report->summary)->not->toBeNull();
+        } else {
+            expect($report->summary)->toBeNull();
+            expect($analysis->error_message)->toContain('Batas permintaan AI');
+        }
+    }
+});
+
+it('marks analysis done even if AI summarizer throws', function () {
+    $fake = new FakeAiSummarizer();
+    $fake->shouldThrow = true;
+    app()->instance(AiSummarizer::class, $fake);
+
+    $user = User::factory()->create();
+    Storage::disk('private')->put('sources/aifail.csv', "email\na@b.com\na@b.com\n");
+    $source = Source::factory()->create(['user_id' => $user->id, 'type' => 'file', 'storage_path' => 'sources/aifail.csv']);
+    $config = Config::factory()->create(['user_id' => $user->id, 'key_columns' => ['email']]);
+
+    $analysis = Analysis::factory()->create([
+        'user_id' => $user->id,
+        'source_id' => $source->id,
+        'config_id' => $config->id,
+        'status' => 'queued',
+    ]);
+
+    app(AnalysisService::class)->process($analysis);
+
+    expect($analysis->fresh()->status)->toBe('done');
+});
+
+it('returns 409 on retry when not failed, 409 on update when processing, and 404 for other user', function () {
+    Queue::fake();
+    $owner = User::factory()->create();
+    $other = User::factory()->create();
+    $source = Source::factory()->create(['user_id' => $owner->id]);
+    $config = Config::factory()->create(['user_id' => $owner->id]);
+
+    $done = Analysis::factory()->create(['user_id' => $owner->id, 'source_id' => $source->id, 'config_id' => $config->id, 'status' => 'done']);
+    $processing = Analysis::factory()->create(['user_id' => $owner->id, 'source_id' => $source->id, 'config_id' => $config->id, 'status' => 'processing']);
+    $failed = Analysis::factory()->create(['user_id' => $owner->id, 'source_id' => $source->id, 'config_id' => $config->id, 'status' => 'failed']);
+
+    $token = jwtFor($owner);
+
+    $this->withHeader('Authorization', 'Bearer '.$token)->postJson("{$this->baseUrl}/analyses/{$done->id}/retry")->assertStatus(409);
+    $this->withHeader('Authorization', 'Bearer '.$token)->patchJson("{$this->baseUrl}/analyses/{$processing->id}", ['label' => 'X'])->assertStatus(409);
+    $this->withHeader('Authorization', 'Bearer '.$token)->postJson("{$this->baseUrl}/analyses/{$failed->id}/retry")->assertStatus(202);
+
+    $this->withHeader('Authorization', 'Bearer '.jwtFor($other))->getJson("{$this->baseUrl}/analyses/{$done->id}")->assertStatus(404);
+});
