@@ -4,12 +4,12 @@ namespace App\Services;
 
 use App\Models\Report;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Pagination\CursorPaginator;
 
 class ReportService
 {
-    public function index(User $user, array $filters): \Illuminate\Database\Eloquent\Builder
+    public function index(User $user, array $filters): Builder
     {
         $query = Report::where('user_id', $user->id)->with('analysis');
 
@@ -51,7 +51,7 @@ class ReportService
         $report->delete();
     }
 
-    public function groups(Report $report, int $perPage): \Illuminate\Contracts\Pagination\CursorPaginator
+    public function groups(Report $report, int $perPage): CursorPaginator
     {
         return $report->groups()->orderBy('id')->cursorPaginate($perPage);
     }

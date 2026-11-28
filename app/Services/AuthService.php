@@ -2,9 +2,10 @@
 
 namespace App\Services;
 
-use App\Models\User;
+use App\Models\AuditLog;
 use App\Models\RefreshToken;
-use Illuminate\Support\Facades\Auth;
+use App\Models\User;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -34,7 +35,7 @@ class AuthService
         $ipFailures = (int) Cache::get('auth.login.failures:ip:'.$ip, 0);
 
         if ($emailFailures >= $limit || $ipFailures >= $limit) {
-            throw new \Illuminate\Http\Exceptions\HttpResponseException(
+            throw new HttpResponseException(
                 response()->json([
                     'type' => 'about:blank',
                     'title' => 'Too many requests',
@@ -64,7 +65,7 @@ class AuthService
 
             $this->recordFailure($user?->id, $ip, $email);
 
-            throw new \Illuminate\Http\Exceptions\HttpResponseException(
+            throw new HttpResponseException(
                 response()->json([
                     'type' => 'about:blank',
                     'title' => 'Not authenticated',
@@ -85,7 +86,7 @@ class AuthService
         $refreshTokenRecord = RefreshToken::where('token_hash', $tokenHash)->first();
 
         if (! $refreshTokenRecord || ! $refreshTokenRecord->isValid()) {
-            throw new \Illuminate\Http\Exceptions\HttpResponseException(
+            throw new HttpResponseException(
                 response()->json([
                     'type' => 'about:blank',
                     'title' => 'Not authenticated',
@@ -97,7 +98,7 @@ class AuthService
 
         $user = $refreshTokenRecord->user;
         if (! $user || ! $user->isActive()) {
-            throw new \Illuminate\Http\Exceptions\HttpResponseException(
+            throw new HttpResponseException(
                 response()->json([
                     'type' => 'about:blank',
                     'title' => 'Not authenticated',
@@ -113,9 +114,12 @@ class AuthService
         return $this->issueTokens($user);
     }
 
-    public function logout(User $user): void
+    public function logout(User $user, ?string $accessToken = null): void
     {
-        $token = Auth::guard('jwt')->user() ? null : null;
+        if ($accessToken) {
+            app(JwtService::class)->blacklist($accessToken);
+        }
+
         // Revoke all refresh tokens of the user (logout dari semua perangkat).
         $user->refreshTokens()->update(['revoked_at' => now()]);
     }
@@ -131,7 +135,7 @@ class AuthService
         $accessTtlMinutes = (int) config('jwt.access_ttl_minutes', 15);
         $refreshTtlDays = (int) config('jwt.refresh_ttl_days', 30);
 
-        $jwt = app(\App\Services\JwtService::class);
+        $jwt = app(JwtService::class);
         $accessToken = $jwt->encode([
             'sub' => $user->id,
             'role' => $user->role,
@@ -157,7 +161,7 @@ class AuthService
 
     protected function recordFailure(?int $userId, string $ip, string $email): void
     {
-        \App\Models\AuditLog::create([
+        AuditLog::create([
             'actor_id' => $userId,
             'action' => 'login.failed',
             'target_type' => 'App\Models\User',

@@ -2,15 +2,14 @@
 
 namespace App\Services;
 
+use App\Models\Analysis;
 use App\Models\Source;
 use App\Models\User;
-use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Str;
-use Illuminate\Support\Facades\Storage;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\RequestException;
-use GuzzleHttp\Middleware;
-use Psr\Http\Message\RequestInterface;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Psr\Http\Message\ResponseInterface;
 use ZipArchive;
 
@@ -167,7 +166,7 @@ class SourceService
      */
     public function destroy(Source $source): void
     {
-        $hasQueued = $source->analyses()->queuedOrProcessing()->exists();
+        $hasQueued = Analysis::where('source_id', $source->id)->queuedOrProcessing()->exists();
         if ($hasQueued) {
             throw new \RuntimeException('Tidak dapat menghapus sumber karena masih ada analisis dengan status antre atau diproses.');
         }
@@ -190,12 +189,12 @@ class SourceService
             throw new \RuntimeException('Berkas tidak memiliki data.');
         }
 
-        $columns = array_map(fn ($c) => $c !== null ? (string) $c : '', $rows[0] ?? []);
+        $columns = array_map(fn ($c) => (string) $c, $rows[0] ?? []);
         if (count($columns) > $this->maxColumns()) {
             throw new \InvalidArgumentException('Maksimal '.$this->maxColumns().' kolom. Ditemukan '.count($columns).' kolom.');
         }
 
-        $dataRowCount = count($rows) > 0 ? count($rows) - 1 : 0;
+        $dataRowCount = count($rows) - 1;
 
         return ['columns' => $columns, 'row_count' => $dataRowCount];
     }
@@ -239,7 +238,7 @@ class SourceService
 
     protected function readRowsXlsx(string $path): array
     {
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         if ($zip->open($path) !== true) {
             throw new \RuntimeException('Tidak dapat membuka berkas XLSX.');
         }
@@ -254,7 +253,7 @@ class SourceService
                     $cells = [];
                     preg_match_all('/<c[^>]*r="([^"]+)"[^>]*>(.*?)<\/c>/s', $match[1], $cellMatches, PREG_SET_ORDER);
                     foreach ($cellMatches as $cell) {
-                        $cells[] = $this->cellValue($cell[0] ?? '', $sharedStrings);
+                        $cells[] = $this->cellValue($cell[0], $sharedStrings);
                     }
                     $rows[] = $cells;
                     if (count($rows) > $this->maxRows() + 1) {
@@ -318,8 +317,10 @@ class SourceService
             $value = $v[1];
             if ($type === 's') {
                 $index = (int) $value;
+
                 return $sharedStrings[$index] ?? '';
             }
+
             return $value;
         }
 
@@ -360,6 +361,7 @@ class SourceService
 
                     $nextUrl = $response->getHeaderLine('Location');
                     $currentUrl = $this->resolveRedirectTarget($currentUrl, $nextUrl);
+
                     continue;
                 }
 
@@ -396,6 +398,7 @@ class SourceService
             }
             $path = $parts['path'] ?? '/';
             $dir = dirname($path);
+
             return $scheme.'://'.$host.rtrim($dir, '/').'/'.ltrim($target, '/');
         }
 
@@ -549,6 +552,7 @@ class SourceService
     protected function sanitizeFileName(string $name): string
     {
         $name = preg_replace('/[^a-zA-Z0-9._-]/', '_', $name);
+
         return Str::random(12).'_'.$name;
     }
 }

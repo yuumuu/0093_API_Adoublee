@@ -19,7 +19,7 @@ beforeEach(function () {
 function makeMinimalXlsx(array $rows): string
 {
     $tmp = tempnam(sys_get_temp_dir(), 'test_xlsx_');
-    $zip = new ZipArchive();
+    $zip = new ZipArchive;
     $zip->open($tmp, ZipArchive::OVERWRITE | ZipArchive::CREATE);
 
     $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/contenttypes"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>');

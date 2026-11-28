@@ -3,7 +3,6 @@
 namespace App\Jobs;
 
 use App\Models\Analysis;
-use App\Models\Report;
 use App\Services\AnalysisService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -17,6 +16,7 @@ class ProcessAnalysis implements ShouldQueue
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     public int $tries = 2;
+
     public int $backoff = 5000; // ms
 
     public function __construct(public int $analysisId) {}

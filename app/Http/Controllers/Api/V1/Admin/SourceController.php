@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Api\V1\BaseController;
 use App\Http\Resources\Api\V1\SourceResource;
+use App\Http\Support\ApiProblem;
 use App\Models\Source;
 use App\Services\AuditService;
 use App\Services\SourceService;
@@ -60,29 +61,11 @@ class SourceController extends BaseController
         try {
             $sourceService->destroy($source);
         } catch (\RuntimeException $e) {
-            return response()->json([
-                'type' => 'about:blank',
-                'title' => 'Conflict',
-                'status' => 409,
-                'detail' => $e->getMessage(),
-            ], 409, ['Content-Type' => 'application/problem+json']);
+            return ApiProblem::respond(409, 'Conflict', $e->getMessage());
         }
 
         $auditService->write($this->authUser(), 'admin.source.deleted', Source::class, $source->id, $request);
 
         return response()->json(null, 204);
-    }
-
-    protected function perPage(Request $request): int
-    {
-        $perPage = (int) ($request->query('per_page', 20));
-        if ($perPage < 1) {
-            $perPage = 20;
-        }
-        if ($perPage > 50) {
-            $perPage = 50;
-        }
-
-        return $perPage;
     }
 }

@@ -10,7 +10,7 @@ class LogoutController extends BaseController
 {
     public function destroy(Request $request, AuthService $authService)
     {
-        $authService->logout($this->authUser());
+        $authService->logout($this->authUser(), $request->bearerToken());
 
         return response()->json(null, 204);
     }

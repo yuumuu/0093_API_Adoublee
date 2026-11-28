@@ -35,7 +35,7 @@ class AuthServiceProvider extends ServiceProvider
 
         Auth::extend('jwt', fn ($app, $name, array $config) => $app->make('auth.guard.jwt'));
 
-        Gate::before(function (?User $user, string $ability): bool|null {
+        Gate::before(function (?User $user, string $ability): ?bool {
             if (! $user) {
                 return null;
             }

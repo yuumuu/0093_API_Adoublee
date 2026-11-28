@@ -6,7 +6,6 @@ use App\Auth\JwtGuard;
 use App\Models\User;
 use App\Services\JwtService;
 use Illuminate\Auth\EloquentUserProvider;
-use Illuminate\Contracts\Auth\UserProvider;
 use Illuminate\Http\Request;
 use Illuminate\Support\ServiceProvider;
 

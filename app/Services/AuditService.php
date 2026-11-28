@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AuditLog;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
 class AuditService
@@ -20,7 +21,7 @@ class AuditService
         ]);
     }
 
-    public function index(array $filters): \Illuminate\Database\Eloquent\Builder
+    public function index(array $filters): Builder
     {
         $query = AuditLog::with('actor');
 

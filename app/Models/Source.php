@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
+use Database\Factories\SourceFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -19,15 +21,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property array|null $columns
  * @property int $row_count
  * @property string $status
- * @property \Carbon\CarbonInterface $created_at
- * @property \Carbon\CarbonInterface $updated_at
+ * @property CarbonInterface $created_at
+ * @property CarbonInterface $updated_at
  */
 class Source extends Model
 {
-    /** @use HasFactory<\Database\Factories\SourceFactory> */
+    /** @use HasFactory<SourceFactory> */
     use HasFactory;
 
     protected $fillable = ['user_id', 'type', 'name', 'original_name', 'storage_path', 'source_url', 'sheet_gid', 'columns', 'row_count', 'status'];
+
     protected $hidden = [];
 
     protected $casts = [

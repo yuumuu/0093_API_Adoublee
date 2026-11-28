@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\User;
+use App\Services\JwtService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -44,9 +46,9 @@ expect()->extend('toBeOne', function () {
 |
 */
 
-function jwtFor(\App\Models\User $user): string
+function jwtFor(User $user): string
 {
-    return app(\App\Services\JwtService::class)->encode([
+    return app(JwtService::class)->encode([
         'sub' => $user->id,
         'role' => $user->role,
     ]);

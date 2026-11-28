@@ -2,20 +2,25 @@
 
 namespace App\Services;
 
+use App\Contracts\AiSummarizer;
+use App\Jobs\ProcessAnalysis;
 use App\Models\Analysis;
 use App\Models\Config;
 use App\Models\Report;
+use App\Models\ReportGroup;
 use App\Models\Source;
 use App\Models\User;
-use App\Jobs\ProcessAnalysis;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
 class AnalysisService
 {
-    public function index(User $user, array $filters): \Illuminate\Database\Eloquent\Builder
+    public function index(User $user, array $filters): Builder
     {
         $query = Analysis::where('user_id', $user->id)->visible();
 
@@ -67,7 +72,7 @@ class AnalysisService
     public function update(User $user, Analysis $analysis, array $data): Analysis
     {
         if ($analysis->status === 'processing') {
-            throw new \Illuminate\Http\Exceptions\HttpResponseException(
+            throw new HttpResponseException(
                 response()->json([
                     'type' => 'about:blank',
                     'title' => 'Conflict',
@@ -112,7 +117,7 @@ class AnalysisService
     public function destroy(User $user, Analysis $analysis): void
     {
         if ($analysis->status === 'processing') {
-            throw new \Illuminate\Http\Exceptions\HttpResponseException(
+            throw new HttpResponseException(
                 response()->json([
                     'type' => 'about:blank',
                     'title' => 'Conflict',
@@ -131,7 +136,7 @@ class AnalysisService
     public function retry(User $user, Analysis $analysis): Analysis
     {
         if ($analysis->status !== 'failed') {
-            throw new \Illuminate\Http\Exceptions\HttpResponseException(
+            throw new HttpResponseException(
                 response()->json([
                     'type' => 'about:blank',
                     'title' => 'Conflict',
@@ -172,6 +177,7 @@ class AnalysisService
                 'error_message' => 'Sumber atau konfigurasi tidak ditemukan.',
                 'finished_at' => now(),
             ]);
+
             return;
         }
 
@@ -184,6 +190,7 @@ class AnalysisService
                 'error_message' => 'Gagal membaca data: '.$e->getMessage(),
                 'finished_at' => now(),
             ]);
+
             return;
         }
 
@@ -238,7 +245,7 @@ class AnalysisService
             ]);
 
             foreach ($duplicateGroups as $group) {
-                \App\Models\ReportGroup::create([
+                ReportGroup::create([
                     'report_id' => $report->id,
                     'key_value' => $group['key_value'],
                     'row_numbers' => $group['row_numbers'],
@@ -269,7 +276,7 @@ class AnalysisService
                 throw new \RuntimeException('Berkas sumber tidak tersedia.');
             }
 
-            $extension = pathinfo($source->storage_path, PATHINFO_EXTENSION) ?? 'csv';
+            $extension = pathinfo($source->storage_path, PATHINFO_EXTENSION) ?: 'csv';
 
             return $service->readRows(Storage::disk('private')->path($source->storage_path), $extension);
         }
@@ -354,7 +361,7 @@ class AnalysisService
 
     protected function summarizeWithAi(array $stats, array $config, array $samples): array
     {
-        $summarizer = app(\App\Contracts\AiSummarizer::class);
+        $summarizer = app(AiSummarizer::class);
 
         try {
             return $summarizer->summarize($stats, $config, $samples);
@@ -374,9 +381,9 @@ class AnalysisService
         $limit = (int) config('adoublee.ai_requests_per_user_per_day', 20);
         $key = 'adoublee.ai_quota:user:'.$userId.':'.now()->format('Y-m-d');
 
-        $count = \Illuminate\Support\Facades\Cache::increment($key);
+        $count = Cache::increment($key);
         if ($count === 1) {
-            \Illuminate\Support\Facades\Cache::put($key, 1, now()->endOfDay());
+            Cache::put($key, 1, now()->endOfDay());
         }
 
         return $count <= $limit;

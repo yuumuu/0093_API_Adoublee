@@ -14,10 +14,10 @@ class AdminSeeder extends Seeder
     public function run(): void
     {
         User::updateOrCreate(
-            ['email' => env('ADMIN_EMAIL', 'admin@example.com')],
+            ['email' => (string) config('adoublee.admin_email', 'admin@example.com')],
             [
-                'name' => env('ADMIN_NAME', 'Administrator'),
-                'password' => Hash::make(env('ADMIN_PASSWORD', 'password')),
+                'name' => (string) config('adoublee.admin_name', 'Administrator'),
+                'password' => Hash::make((string) config('adoublee.admin_password', 'password')),
                 'role' => 'admin',
                 'is_active' => true,
                 'email_verified_at' => now(),

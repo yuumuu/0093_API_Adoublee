@@ -7,7 +7,7 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 
 it('rejects non-HTTPS and private/loopback/link-local IPs in SSRF guard', function (string $url) {
-    $service = new SourceService(new Client());
+    $service = new SourceService(new Client);
 
     expect(fn () => $service->ensureSsrfSafe($url))
         ->toThrow(RuntimeException::class);

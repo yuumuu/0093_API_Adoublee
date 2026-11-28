@@ -7,6 +7,7 @@ use App\Http\Resources\Api\V1\AnalysisResource;
 use App\Models\Analysis;
 use App\Services\AnalysisService;
 use App\Services\AuditService;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 
 class AnalysisController extends BaseController
@@ -53,7 +54,7 @@ class AnalysisController extends BaseController
 
         try {
             $analysis = $analysisService->update($this->authUser(), $analysis, $validated);
-        } catch (\Illuminate\Http\Exceptions\HttpResponseException $e) {
+        } catch (HttpResponseException $e) {
             throw $e;
         }
 
@@ -66,25 +67,12 @@ class AnalysisController extends BaseController
     {
         try {
             $analysisService->destroy($this->authUser(), $analysis);
-        } catch (\Illuminate\Http\Exceptions\HttpResponseException $e) {
+        } catch (HttpResponseException $e) {
             throw $e;
         }
 
         $auditService->write($this->authUser(), 'admin.analysis.deleted', Analysis::class, $analysis->id, $request);
 
         return response()->json(null, 204);
-    }
-
-    protected function perPage(Request $request): int
-    {
-        $perPage = (int) ($request->query('per_page', 20));
-        if ($perPage < 1) {
-            $perPage = 20;
-        }
-        if ($perPage > 50) {
-            $perPage = 50;
-        }
-
-        return $perPage;
     }
 }

@@ -107,7 +107,7 @@ it('enforces daily AI quota without calling AI after limit', function () {
 });
 
 it('marks analysis done even if AI summarizer throws', function () {
-    $fake = new FakeAiSummarizer();
+    $fake = new FakeAiSummarizer;
     $fake->shouldThrow = true;
     app()->instance(AiSummarizer::class, $fake);
 

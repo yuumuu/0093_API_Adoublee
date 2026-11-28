@@ -2,6 +2,7 @@
 
 use App\Models\User;
 use App\Services\AuthService;
+use App\Services\JwtService;
 
 beforeEach(function () {
     $this->baseUrl = '/api/v1';
@@ -158,14 +159,18 @@ it('rejects refresh with invalid token', function () {
     $response->assertStatus(401);
 });
 
-it('logs out and revokes refresh tokens', function () {
+it('logs out, revokes refresh tokens, and blacklists the access token', function () {
     $user = User::factory()->create(['is_active' => true]);
-    $token = app(\App\Services\JwtService::class)->encode(['sub' => $user->id, 'role' => $user->role]);
+    $token = app(JwtService::class)->encode(['sub' => $user->id, 'role' => $user->role]);
 
     $response = $this->withHeader('Authorization', 'Bearer '.$token)
         ->postJson("{$this->baseUrl}/auth/logout");
 
     $response->assertStatus(204);
+
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->getJson("{$this->baseUrl}/me")
+        ->assertStatus(401);
 });
 
 it('returns 401 for unauthenticated requests', function () {

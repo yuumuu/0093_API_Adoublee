@@ -5,13 +5,15 @@ namespace App\Services;
 use App\Models\Report;
 use App\Models\Share;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 
 class ShareService
 {
-    public function index(User $user, array $filters): \Illuminate\Database\Eloquent\Builder
+    public function index(User $user, array $filters): Builder
     {
         $query = Share::where('user_id', $user->id)->with('report');
 
@@ -93,7 +95,7 @@ class ShareService
      * Publik: ambil data berbagi berdasarkan token (plain).
      * Jika tidak ada / kedaluwarsa / dicabut → 404 dengan bentuk yang identik.
      *
-     * @throws \Illuminate\Http\Exceptions\HttpResponseException
+     * @throws HttpResponseException
      */
     public function publicShow(string $token): array
     {
@@ -101,7 +103,7 @@ class ShareService
         $share = Share::where('token_hash', $tokenHash)->with('report')->first();
 
         if (! $share || ! $share->isActive()) {
-            throw new \Illuminate\Http\Exceptions\HttpResponseException(
+            throw new HttpResponseException(
                 response()->json([
                     'type' => 'about:blank',
                     'title' => 'Not found',

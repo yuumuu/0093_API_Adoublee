@@ -2,8 +2,6 @@
 
 namespace App\Models;
 
-use App\Models\RefreshToken;
-use App\Models\Source;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;

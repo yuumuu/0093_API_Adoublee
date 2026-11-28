@@ -4,10 +4,11 @@ namespace App\Services;
 
 use App\Models\Config;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 
 class ConfigService
 {
-    public function index(User $user, array $filters): \Illuminate\Database\Eloquent\Builder
+    public function index(User $user, array $filters): Builder
     {
         $query = Config::where('user_id', $user->id);
 

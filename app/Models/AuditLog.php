@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
+use Database\Factories\AuditLogFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -13,11 +15,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $target_type
  * @property int $target_id
  * @property string|null $ip
- * @property \Carbon\CarbonInterface $created_at
+ * @property CarbonInterface $created_at
  */
 class AuditLog extends Model
 {
-    /** @use HasFactory<\Database\Factories\AuditLogFactory> */
+    /** @use HasFactory<AuditLogFactory> */
     use HasFactory;
 
     protected $fillable = ['actor_id', 'action', 'target_type', 'target_id', 'ip', 'created_at'];

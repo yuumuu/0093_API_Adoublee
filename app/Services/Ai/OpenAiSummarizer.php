@@ -5,14 +5,17 @@ namespace App\Services\Ai;
 use App\Contracts\AiSummarizer;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\RequestException;
-use RuntimeException;
 
 class OpenAiSummarizer implements AiSummarizer
 {
     protected Client $http;
+
     protected string $baseUrl;
+
     protected string $apiKey;
+
     protected string $model;
+
     protected int $timeout;
 
     public function __construct(

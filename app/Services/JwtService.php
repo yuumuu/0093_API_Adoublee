@@ -2,23 +2,23 @@
 
 namespace App\Services;
 
-use InvalidArgumentException;
-use RuntimeException;
+use Illuminate\Support\Facades\Cache;
 
 class JwtService
 {
     public const ALGORITHM = 'HS256';
 
     private string $secret;
+
     private int $accessTtlMinutes;
 
     public function __construct(?string $secret = null, ?int $accessTtlMinutes = null)
     {
-        $this->secret = $secret ?? config('jwt.secret', env('JWT_SECRET', ''));
+        $this->secret = $secret ?? (string) config('jwt.secret', '');
         if ($this->secret === '') {
-            $this->secret = app()->make('config')->get('app.key');
+            $this->secret = (string) config('app.key', '');
         }
-        $this->accessTtlMinutes = $accessTtlMinutes ?? (int) config('jwt.access_ttl_minutes', env('JWT_ACCESS_TTL_MINUTES', 15));
+        $this->accessTtlMinutes = $accessTtlMinutes ?? (int) config('jwt.access_ttl_minutes', 15);
     }
 
     /**
@@ -77,7 +77,25 @@ class JwtService
             return null;
         }
 
+        if (isset($payload['jti']) && Cache::has('jwt.blacklist:'.$payload['jti'])) {
+            return null;
+        }
+
         return $payload;
+    }
+
+    /**
+     * Blacklist an active access token until its expiration time.
+     */
+    public function blacklist(string $token): void
+    {
+        $payload = $this->validate($token);
+        if (! is_array($payload) || empty($payload['jti'])) {
+            return;
+        }
+
+        $ttl = max(1, (int) ($payload['exp'] ?? time()) - time());
+        Cache::put('jwt.blacklist:'.$payload['jti'], true, $ttl);
     }
 
     private function base64UrlEncode(string $data): string
@@ -92,6 +110,7 @@ class JwtService
         if ($remainder) {
             $data .= str_repeat('=', 4 - $remainder);
         }
+
         return base64_decode($data, true);
     }
 

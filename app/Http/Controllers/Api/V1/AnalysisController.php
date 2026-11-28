@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Requests\Api\V1\StoreAnalysisRequest;
 use App\Http\Requests\Api\V1\UpdateAnalysisRequest;
 use App\Http\Resources\Api\V1\AnalysisResource;
+use App\Jobs\ProcessAnalysis;
 use App\Models\Analysis;
 use App\Services\AnalysisService;
 use App\Services\AuditService;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 
 class AnalysisController extends BaseController
@@ -28,7 +30,7 @@ class AnalysisController extends BaseController
 
         $analysis = $analysisService->store($this->authUser(), $request->validated());
 
-        \App\Jobs\ProcessAnalysis::dispatch($analysis->id);
+        ProcessAnalysis::dispatch($analysis->id);
 
         $auditService->write($this->authUser(), 'analysis.created', Analysis::class, $analysis->id, $request);
 
@@ -50,7 +52,7 @@ class AnalysisController extends BaseController
 
         try {
             $analysis = $analysisService->update($this->authUser(), $analysis, $request->validated());
-        } catch (\Illuminate\Http\Exceptions\HttpResponseException $e) {
+        } catch (HttpResponseException $e) {
             throw $e;
         }
 
@@ -65,7 +67,7 @@ class AnalysisController extends BaseController
 
         try {
             $analysisService->destroy($this->authUser(), $analysis);
-        } catch (\Illuminate\Http\Exceptions\HttpResponseException $e) {
+        } catch (HttpResponseException $e) {
             throw $e;
         }
 
@@ -80,25 +82,12 @@ class AnalysisController extends BaseController
 
         try {
             $analysis = $analysisService->retry($this->authUser(), $analysis);
-        } catch (\Illuminate\Http\Exceptions\HttpResponseException $e) {
+        } catch (HttpResponseException $e) {
             throw $e;
         }
 
         $auditService->write($this->authUser(), 'analysis.retried', Analysis::class, $analysis->id, $request);
 
         return response()->json(new AnalysisResource($analysis->load(['source', 'config'])), 202);
-    }
-
-    protected function perPage(Request $request): int
-    {
-        $perPage = (int) ($request->query('per_page', 20));
-        if ($perPage < 1) {
-            $perPage = 20;
-        }
-        if ($perPage > 50) {
-            $perPage = 50;
-        }
-
-        return $perPage;
     }
 }

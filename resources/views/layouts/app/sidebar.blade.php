@@ -11,22 +11,47 @@
             </flux:sidebar.header>
 
             <flux:sidebar.nav>
-                <flux:sidebar.group :heading="__('Platform')" class="grid">
+                <flux:sidebar.group heading="Adoublee" class="grid">
                     <flux:sidebar.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>
-                        {{ __('Dashboard') }}
+                        Dashboard
+                    </flux:sidebar.item>
+                    <flux:sidebar.item icon="document-arrow-up" :href="route('sources.index')" :current="request()->routeIs('sources.*')" wire:navigate>
+                        Sources
+                    </flux:sidebar.item>
+                    <flux:sidebar.item icon="adjustments-horizontal" :href="route('configs.index')" :current="request()->routeIs('configs.*')" wire:navigate>
+                        Configs
+                    </flux:sidebar.item>
+                    <flux:sidebar.item icon="cpu-chip" :href="route('analyses.index')" :current="request()->routeIs('analyses.*')" wire:navigate>
+                        Analyses
+                    </flux:sidebar.item>
+                    <flux:sidebar.item icon="document-chart-bar" :href="route('reports.index')" :current="request()->routeIs('reports.*')" wire:navigate>
+                        Reports
+                    </flux:sidebar.item>
+                    <flux:sidebar.item icon="share" :href="route('shares.index')" :current="request()->routeIs('shares.*')" wire:navigate>
+                        Shares
                     </flux:sidebar.item>
                 </flux:sidebar.group>
+
+                @if(auth()->user()?->isAdmin())
+                    <flux:sidebar.group heading="Admin" class="grid">
+                        <flux:sidebar.item icon="users" :href="route('admin.users')" :current="request()->routeIs('admin.users')" wire:navigate>
+                            Users
+                        </flux:sidebar.item>
+                        <flux:sidebar.item icon="squares-2x2" :href="route('admin.resources')" :current="request()->routeIs('admin.resources')" wire:navigate>
+                            Resources
+                        </flux:sidebar.item>
+                        <flux:sidebar.item icon="clipboard-document-list" :href="route('admin.audit-logs')" :current="request()->routeIs('admin.audit-logs')" wire:navigate>
+                            Audit Logs
+                        </flux:sidebar.item>
+                    </flux:sidebar.group>
+                @endif
             </flux:sidebar.nav>
 
             <flux:spacer />
 
             <flux:sidebar.nav>
-                <flux:sidebar.item icon="folder-git-2" href="https://github.com/laravel/livewire-starter-kit" target="_blank">
-                    {{ __('Repository') }}
-                </flux:sidebar.item>
-
-                <flux:sidebar.item icon="book-open-text" href="https://laravel.com/docs/starter-kits#livewire" target="_blank">
-                    {{ __('Documentation') }}
+                <flux:sidebar.item icon="code-bracket" href="{{ url('/api/v1') }}" target="_blank">
+                    API v1 Status
                 </flux:sidebar.item>
             </flux:sidebar.nav>
 

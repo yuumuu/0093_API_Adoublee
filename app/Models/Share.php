@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
+use Database\Factories\ShareFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,14 +13,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $user_id
  * @property int $report_id
  * @property string $token_hash
- * @property \Carbon\CarbonInterface $expires_at
- * @property \Carbon\CarbonInterface|null $revoked_at
- * @property \Carbon\CarbonInterface $created_at
- * @property \Carbon\CarbonInterface $updated_at
+ * @property CarbonInterface $expires_at
+ * @property CarbonInterface|null $revoked_at
+ * @property CarbonInterface $created_at
+ * @property CarbonInterface $updated_at
  */
 class Share extends Model
 {
-    /** @use HasFactory<\Database\Factories\ShareFactory> */
+    /** @use HasFactory<ShareFactory> */
     use HasFactory;
 
     protected $fillable = ['user_id', 'report_id', 'token_hash', 'expires_at', 'revoked_at'];
@@ -35,6 +37,7 @@ class Share extends Model
         return $this->belongsTo(User::class);
     }
 
+    /** @return BelongsTo<Report, $this> */
     public function report(): BelongsTo
     {
         return $this->belongsTo(Report::class);

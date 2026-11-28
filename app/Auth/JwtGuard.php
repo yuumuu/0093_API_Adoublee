@@ -12,9 +12,13 @@ use Illuminate\Http\Request;
 class JwtGuard implements Guard
 {
     protected UserProvider $userProvider;
+
     protected JwtService $jwt;
+
     protected Request $request;
+
     protected ?Authenticatable $user = null;
+
     protected ?bool $checked = null;
 
     public function __construct(UserProvider $userProvider, JwtService $jwt, Request $request)
@@ -65,6 +69,7 @@ class JwtGuard implements Guard
     public function id(): ?int
     {
         $user = $this->user();
+
         return $user ? $user->id : null;
     }
 

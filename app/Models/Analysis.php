@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
+use Database\Factories\AnalysisFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -14,20 +16,21 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property int|null $config_id
  * @property string $label
  * @property string $status
- * @property \Carbon\CarbonInterface|null $ai_consent_at
+ * @property CarbonInterface|null $ai_consent_at
  * @property string|null $error_message
- * @property \Carbon\CarbonInterface|null $hidden_at
- * @property \Carbon\CarbonInterface|null $started_at
- * @property \Carbon\CarbonInterface|null $finished_at
- * @property \Carbon\CarbonInterface $created_at
- * @property \Carbon\CarbonInterface $updated_at
+ * @property CarbonInterface|null $hidden_at
+ * @property CarbonInterface|null $started_at
+ * @property CarbonInterface|null $finished_at
+ * @property CarbonInterface $created_at
+ * @property CarbonInterface $updated_at
  */
 class Analysis extends Model
 {
-    /** @use HasFactory<\Database\Factories\AnalysisFactory> */
+    /** @use HasFactory<AnalysisFactory> */
     use HasFactory;
 
     protected $fillable = ['user_id', 'source_id', 'config_id', 'label', 'status', 'ai_consent_at', 'error_message', 'hidden_at', 'started_at', 'finished_at'];
+
     protected $hidden = [];
 
     protected $casts = [
@@ -42,11 +45,13 @@ class Analysis extends Model
         return $this->belongsTo(User::class);
     }
 
+    /** @return BelongsTo<Source, $this> */
     public function source(): BelongsTo
     {
         return $this->belongsTo(Source::class);
     }
 
+    /** @return BelongsTo<Config, $this> */
     public function config(): BelongsTo
     {
         return $this->belongsTo(Config::class);

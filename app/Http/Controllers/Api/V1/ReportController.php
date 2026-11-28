@@ -85,17 +85,4 @@ class ReportController extends BaseController
             ->header('Content-Type', 'text/csv')
             ->header('Content-Disposition', 'attachment; filename="'.$fileName.'"');
     }
-
-    protected function perPage(Request $request): int
-    {
-        $perPage = (int) ($request->query('per_page', 20));
-        if ($perPage < 1) {
-            $perPage = 20;
-        }
-        if ($perPage > 50) {
-            $perPage = 50;
-        }
-
-        return $perPage;
-    }
 }

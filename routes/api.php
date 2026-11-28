@@ -18,12 +18,18 @@ use App\Http\Controllers\Api\V1\PublicShareController;
 use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\ShareController;
 use App\Http\Controllers\Api\V1\SourceController;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Http\Request;
-use Illuminate\Cache\RateLimiting\Limit;
 
 Route::prefix('v1')->name('api.v1.')->group(function () {
+    Route::get('/', fn () => response()->json([
+        'name' => 'Adoublee API',
+        'version' => 'v1',
+        'status' => 'ok',
+    ]))->name('index');
+
     // ---- Auth (tidak perlu autentikasi) ----
     Route::post('auth/register', [RegisterController::class, 'store'])->name('auth.register');
     Route::post('auth/login', [LoginController::class, 'store'])

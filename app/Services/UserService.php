@@ -3,11 +3,12 @@
 namespace App\Services;
 
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Hash;
 
 class UserService
 {
-    public function index(array $filters): \Illuminate\Database\Eloquent\Builder
+    public function index(array $filters): Builder
     {
         $query = User::query();
 

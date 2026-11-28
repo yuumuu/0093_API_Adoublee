@@ -20,15 +20,32 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(AiSummarizer::class, function () {
-            if (config('adoublee.ai_provider') === 'fake') {
-                return new FakeAiSummarizer();
+            $provider = config('adoublee.ai_provider');
+
+            if ($provider === 'fake') {
+                return new FakeAiSummarizer;
+            }
+
+            $baseUrl = (string) config('adoublee.ai_base_url', '');
+            $model = (string) config('adoublee.ai_model', '');
+
+            if ($provider === 'gemini') {
+                if ($baseUrl === '' || $baseUrl === 'https://api.openai.com/v1') {
+                    $baseUrl = 'https://generativelanguage.googleapis.com/v1beta/openai';
+                }
+                if ($model === '' || $model === 'gpt-4o-mini') {
+                    $model = 'gemini-2.5-flash';
+                }
+            } else {
+                $baseUrl = $baseUrl ?: 'https://api.openai.com/v1';
+                $model = $model ?: 'gpt-4o-mini';
             }
 
             return new OpenAiSummarizer(
-                new Client(),
-                (string) config('adoublee.ai_base_url', 'https://api.openai.com/v1'),
+                new Client,
+                $baseUrl,
                 (string) config('adoublee.ai_api_key', ''),
-                (string) config('adoublee.ai_model', 'gpt-4o-mini'),
+                $model,
                 (int) config('adoublee.ai_timeout_seconds', 30),
             );
         });

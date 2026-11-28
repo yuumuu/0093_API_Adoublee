@@ -23,4 +23,8 @@ return [
     'ai_model' => env('AI_MODEL', 'gpt-4o-mini'),
     'ai_timeout_seconds' => (int) env('AI_TIMEOUT_SECONDS', 30),
 
+    'admin_name' => env('ADMIN_NAME', 'Administrator'),
+    'admin_email' => env('ADMIN_EMAIL', 'admin@example.com'),
+    'admin_password' => env('ADMIN_PASSWORD', 'password'),
+
 ];
