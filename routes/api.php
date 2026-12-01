@@ -81,7 +81,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 // ---- Rate limiters ----
 RateLimiter::for('public.shares', function (Request $request) {
     return [
-        Limit::perMinute(60)->by($request->ip()),
+        Limit::perMinute((int) config('adoublee.public_share_rate_limit', 60))->by($request->ip()),
     ];
 });
 
