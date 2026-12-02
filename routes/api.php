@@ -52,11 +52,11 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::apiResource('analyses', AnalysisController::class);
         Route::post('analyses/{analysis}/retry', [AnalysisController::class, 'retry'])->name('analyses.retry');
 
-        Route::apiResource('reports', ReportController::class);
+        Route::apiResource('reports', ReportController::class)->only(['index', 'show', 'update', 'destroy']);
         Route::get('reports/{report}/groups', [ReportController::class, 'groups'])->name('reports.groups');
         Route::get('reports/{report}/export', [ReportController::class, 'export'])->name('reports.export');
 
-        Route::apiResource('shares', ShareController::class);
+        Route::apiResource('shares', ShareController::class)->only(['index', 'store', 'show', 'update']);
         Route::post('shares/{share}/revoke', [ShareController::class, 'revoke'])->name('shares.revoke');
     });
 
