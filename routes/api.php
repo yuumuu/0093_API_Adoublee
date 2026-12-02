@@ -64,10 +64,10 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::middleware('jwt.admin')->group(function () {
         Route::apiResource('admin/users', AdminUserController::class)->names('admin.users');
         Route::post('admin/users/{user}/toggle-active', [AdminUserController::class, 'toggleActive'])->name('admin.users.toggle-active');
-        Route::apiResource('admin/sources', AdminSourceController::class)->names('admin.sources');
-        Route::apiResource('admin/analyses', AdminAnalysisController::class)->names('admin.analyses');
-        Route::apiResource('admin/reports', AdminReportController::class)->names('admin.reports');
-        Route::apiResource('admin/shares', AdminShareController::class)->names('admin.shares');
+        Route::apiResource('admin/sources', AdminSourceController::class)->only(['index', 'show', 'update', 'destroy'])->names('admin.sources');
+        Route::apiResource('admin/analyses', AdminAnalysisController::class)->only(['index', 'show', 'update', 'destroy'])->names('admin.analyses');
+        Route::apiResource('admin/reports', AdminReportController::class)->only(['index', 'show', 'update', 'destroy'])->names('admin.reports');
+        Route::apiResource('admin/shares', AdminShareController::class)->only(['index', 'show', 'update', 'destroy'])->names('admin.shares');
         Route::post('admin/shares/{share}/revoke', [AdminShareController::class, 'revoke'])->name('admin.shares.revoke');
         Route::get('admin/audit-logs', [AdminAuditLogController::class, 'index'])->name('admin.audit-logs.index');
     });
