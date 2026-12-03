@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Http\Support\ApiProblem;
 use App\Models\AuditLog;
 use App\Models\RefreshToken;
 use App\Models\User;
@@ -36,12 +37,11 @@ class AuthService
 
         if ($emailFailures >= $limit || $ipFailures >= $limit) {
             throw new HttpResponseException(
-                response()->json([
-                    'type' => 'about:blank',
-                    'title' => 'Too many requests',
-                    'status' => 429,
-                    'detail' => 'Terlalu banyak percobaan login gagal. Coba lagi nanti.',
-                ], 429, ['Content-Type' => 'application/problem+json'])
+                ApiProblem::respond(
+                    429,
+                    'Too many requests',
+                    'Terlalu banyak percobaan login gagal. Coba lagi nanti.',
+                )
             );
         }
 
@@ -66,12 +66,11 @@ class AuthService
             $this->recordFailure($user?->id, $ip, $email);
 
             throw new HttpResponseException(
-                response()->json([
-                    'type' => 'about:blank',
-                    'title' => 'Not authenticated',
-                    'status' => 401,
-                    'detail' => 'Email atau password salah.',
-                ], 401, ['Content-Type' => 'application/problem+json'])
+                ApiProblem::respond(
+                    401,
+                    'Not authenticated',
+                    'Email atau password salah.',
+                )
             );
         }
 
@@ -87,24 +86,22 @@ class AuthService
 
         if (! $refreshTokenRecord || ! $refreshTokenRecord->isValid()) {
             throw new HttpResponseException(
-                response()->json([
-                    'type' => 'about:blank',
-                    'title' => 'Not authenticated',
-                    'status' => 401,
-                    'detail' => 'Refresh token tidak valid atau telah dicabut.',
-                ], 401, ['Content-Type' => 'application/problem+json'])
+                ApiProblem::respond(
+                    401,
+                    'Not authenticated',
+                    'Refresh token tidak valid atau telah dicabut.',
+                )
             );
         }
 
         $user = $refreshTokenRecord->user;
         if (! $user || ! $user->isActive()) {
             throw new HttpResponseException(
-                response()->json([
-                    'type' => 'about:blank',
-                    'title' => 'Not authenticated',
-                    'status' => 401,
-                    'detail' => 'Aktivasi akun tidak aktif.',
-                ], 401, ['Content-Type' => 'application/problem+json'])
+                ApiProblem::respond(
+                    401,
+                    'Not authenticated',
+                    'Aktivasi akun tidak aktif.',
+                )
             );
         }
 
