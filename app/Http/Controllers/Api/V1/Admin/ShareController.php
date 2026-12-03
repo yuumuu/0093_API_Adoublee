@@ -73,4 +73,13 @@ class ShareController extends BaseController
 
         return new ShareResource($share);
     }
+
+    public function destroy(Share $share, AuditService $auditService, Request $request)
+    {
+        $share->delete();
+
+        $auditService->write($this->authUser(), 'admin.share.deleted', Share::class, $share->id, $request);
+
+        return response()->json(null, 204);
+    }
 }
