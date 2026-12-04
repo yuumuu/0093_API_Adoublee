@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Http\Support\ApiProblem;
 use App\Models\Report;
 use App\Models\Share;
 use App\Models\User;
@@ -104,12 +105,11 @@ class ShareService
 
         if (! $share || ! $share->isActive()) {
             throw new HttpResponseException(
-                response()->json([
-                    'type' => 'about:blank',
-                    'title' => 'Not found',
-                    'status' => 404,
-                    'detail' => 'Tautan bagikan tidak valid atau telah kadaluarsa.',
-                ], 404, ['Content-Type' => 'application/problem+json'])
+                ApiProblem::respond(
+                    404,
+                    'Not found',
+                    'Tautan bagikan tidak valid atau telah kadaluarsa.',
+                )
             );
         }
 
