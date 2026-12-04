@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Contracts\AiSummarizer;
+use App\Http\Support\ApiProblem;
 use App\Jobs\ProcessAnalysis;
 use App\Models\Analysis;
 use App\Models\Config;
@@ -73,12 +74,11 @@ class AnalysisService
     {
         if ($analysis->status === 'processing') {
             throw new HttpResponseException(
-                response()->json([
-                    'type' => 'about:blank',
-                    'title' => 'Conflict',
-                    'status' => 409,
-                    'detail' => 'Analisis sedang diproses, tidak dapat diperbarui.',
-                ], 409, ['Content-Type' => 'application/problem+json'])
+                ApiProblem::respond(
+                    409,
+                    'Conflict',
+                    'Analisis sedang diproses, tidak dapat diperbarui.',
+                )
             );
         }
 
@@ -118,12 +118,11 @@ class AnalysisService
     {
         if ($analysis->status === 'processing') {
             throw new HttpResponseException(
-                response()->json([
-                    'type' => 'about:blank',
-                    'title' => 'Conflict',
-                    'status' => 409,
-                    'detail' => 'Analisis sedang diproses, tidak dapat dihapus.',
-                ], 409, ['Content-Type' => 'application/problem+json'])
+                ApiProblem::respond(
+                    409,
+                    'Conflict',
+                    'Analisis sedang diproses, tidak dapat dihapus.',
+                )
             );
         }
 
@@ -137,12 +136,11 @@ class AnalysisService
     {
         if ($analysis->status !== 'failed') {
             throw new HttpResponseException(
-                response()->json([
-                    'type' => 'about:blank',
-                    'title' => 'Conflict',
-                    'status' => 409,
-                    'detail' => 'Hanya analisis dengan status failed yang dapat diulang.',
-                ], 409, ['Content-Type' => 'application/problem+json'])
+                ApiProblem::respond(
+                    409,
+                    'Conflict',
+                    'Hanya analisis dengan status failed yang dapat diulang.',
+                )
             );
         }
 
