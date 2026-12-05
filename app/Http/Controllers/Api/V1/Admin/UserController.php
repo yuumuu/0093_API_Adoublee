@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Api\V1\BaseController;
 use App\Http\Resources\Api\V1\UserResource;
+use App\Http\Support\ApiProblem;
 use App\Models\User;
 use App\Services\AuditService;
 use App\Services\UserService;
@@ -65,12 +66,7 @@ class UserController extends BaseController
     public function destroy(User $user, UserService $userService, AuditService $auditService, Request $request)
     {
         if ($this->authUser()->id === $user->id) {
-            return response()->json([
-                'type' => 'about:blank',
-                'title' => 'Conflict',
-                'status' => 409,
-                'detail' => 'Tidak dapat menghapus akun sendiri.',
-            ], 409, ['Content-Type' => 'application/problem+json']);
+            return ApiProblem::respond(409, 'Conflict', 'Tidak dapat menghapus akun sendiri.');
         }
 
         $userService->destroy($user);
@@ -83,12 +79,7 @@ class UserController extends BaseController
     public function toggleActive(Request $request, User $user, UserService $userService, AuditService $auditService)
     {
         if ($this->authUser()->id === $user->id) {
-            return response()->json([
-                'type' => 'about:blank',
-                'title' => 'Conflict',
-                'status' => 409,
-                'detail' => 'Tidak dapat mengubah status akun sendiri.',
-            ], 409, ['Content-Type' => 'application/problem+json']);
+            return ApiProblem::respond(409, 'Conflict', 'Tidak dapat mengubah status akun sendiri.');
         }
 
         $user = $userService->toggleActive($user);

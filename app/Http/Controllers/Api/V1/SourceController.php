@@ -85,12 +85,7 @@ class SourceController extends BaseController
         try {
             $sourceService->destroy($source);
         } catch (\RuntimeException $e) {
-            return response()->json([
-                'type' => 'about:blank',
-                'title' => 'Conflict',
-                'status' => 409,
-                'detail' => $e->getMessage(),
-            ], 409, ['Content-Type' => 'application/problem+json']);
+            return ApiProblem::respond(409, 'Conflict', $e->getMessage());
         }
 
         $auditService->write($this->authUser(), 'source.deleted', Source::class, $source->id, $request);

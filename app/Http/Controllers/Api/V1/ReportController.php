@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Requests\Api\V1\UpdateReportRequest;
 use App\Http\Resources\Api\V1\ReportGroupResource;
 use App\Http\Resources\Api\V1\ReportResource;
+use App\Http\Support\ApiProblem;
 use App\Models\Report;
 use App\Services\AuditService;
 use App\Services\ReportService;
@@ -71,12 +72,7 @@ class ReportController extends BaseController
         try {
             $csv = $reportService->export($report, $format);
         } catch (\InvalidArgumentException $e) {
-            return response()->json([
-                'type' => 'about:blank',
-                'title' => 'Unprocessable',
-                'status' => 422,
-                'detail' => $e->getMessage(),
-            ], 422, ['Content-Type' => 'application/problem+json']);
+            return ApiProblem::respond(422, 'Unprocessable', $e->getMessage());
         }
 
         $fileName = 'laporan_'.$report->id.'.csv';
