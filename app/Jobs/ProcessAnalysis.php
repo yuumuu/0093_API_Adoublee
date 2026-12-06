@@ -17,7 +17,7 @@ class ProcessAnalysis implements ShouldQueue
 
     public int $tries = 2;
 
-    public int $backoff = 5000; // ms
+    public int $backoff = 5; // seconds
 
     public function __construct(public int $analysisId) {}
 
