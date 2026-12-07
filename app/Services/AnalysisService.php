@@ -89,7 +89,10 @@ class AnalysisService
 
         $configChanged = false;
         if (isset($data['config_id'])) {
-            $config = Config::where('user_id', $user->id)->findOrFail($data['config_id']);
+            $configQuery = $user->isAdmin()
+                ? Config::where('user_id', $analysis->user_id)
+                : Config::where('user_id', $user->id);
+            $config = $configQuery->findOrFail($data['config_id']);
             if ($analysis->config_id !== $config->id) {
                 $payload['config_id'] = $config->id;
                 $configChanged = true;
