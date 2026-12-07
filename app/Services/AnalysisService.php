@@ -338,8 +338,11 @@ class AnalysisService
             $key = implode('||', $keyParts);
 
             if (! isset($groups[$key])) {
+                $keyValue = count($keyIndexes) > 1
+                    ? implode(' | ', array_map(fn ($idx) => (string) ($dataRow[$idx] ?? ''), $keyIndexes))
+                    : (string) ($dataRow[$keyIndexes[0]] ?? '');
                 $groups[$key] = [
-                    'key_value' => $dataRow[$keyIndexes[0]] ?? '',
+                    'key_value' => $keyValue,
                     'row_numbers' => [],
                 ];
             }
