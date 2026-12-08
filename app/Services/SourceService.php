@@ -295,8 +295,9 @@ class SourceService
         $strings = [];
         if (preg_match_all('/<si>(.*?)<\/si>/s', $content, $matches, PREG_SET_ORDER)) {
             foreach ($matches as $match) {
-                if (preg_match('/<t[^>]*>(.*?)<\/t>/s', $match[1], $t)) {
-                    $strings[] = $t[1];
+                if (preg_match_all('/<t[^>]*>(.*?)<\/t>/s', $match[1], $tMatches)) {
+                    $combined = implode('', $tMatches[1]);
+                    $strings[] = html_entity_decode($combined, ENT_QUOTES | ENT_XML1, 'UTF-8');
                 } else {
                     $strings[] = '';
                 }
@@ -324,8 +325,8 @@ class SourceService
             return $value;
         }
 
-        if ($type === 'inlineStr' && preg_match('/<t[^>]*>(.*?)<\/t>/s', $cellXml, $t)) {
-            return $t[1];
+        if ($type === 'inlineStr' && preg_match_all('/<t[^>]*>(.*?)<\/t>/s', $cellXml, $tMatches)) {
+            return html_entity_decode(implode('', $tMatches[1]), ENT_QUOTES | ENT_XML1, 'UTF-8');
         }
 
         return '';
