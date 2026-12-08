@@ -251,11 +251,21 @@ class SourceService
             if (preg_match_all('/<row[^>]*>(.*?)<\/row>/s', $sheetXml, $matches, PREG_SET_ORDER)) {
                 foreach ($matches as $match) {
                     $cells = [];
+                    $maxIndex = -1;
                     preg_match_all('/<c[^>]*r="([^"]+)"[^>]*>(.*?)<\/c>/s', $match[1], $cellMatches, PREG_SET_ORDER);
                     foreach ($cellMatches as $cell) {
-                        $cells[] = $this->cellValue($cell[0], $sharedStrings);
+                        $colIndex = $this->columnLetterToIndex($cell[1]);
+                        $cells[$colIndex] = $this->cellValue($cell[0], $sharedStrings);
+                        if ($colIndex > $maxIndex) {
+                            $maxIndex = $colIndex;
+                        }
                     }
-                    $rows[] = $cells;
+
+                    $row = [];
+                    for ($i = 0; $i <= $maxIndex; $i++) {
+                        $row[] = $cells[$i] ?? '';
+                    }
+                    $rows[] = $row;
                     if (count($rows) > $this->maxRows() + 1) {
                         throw new \InvalidArgumentException('Maksimal '.$this->maxRows().' baris. Melebihi batas.');
                     }
@@ -266,6 +276,22 @@ class SourceService
         } finally {
             $zip->close();
         }
+    }
+
+    protected function columnLetterToIndex(string $cellRef): int
+    {
+        if (! preg_match('/^([A-Za-z]+)/', $cellRef, $m)) {
+            return 0;
+        }
+
+        $letters = strtoupper($m[1]);
+        $index = 0;
+        $length = strlen($letters);
+        for ($i = 0; $i < $length; $i++) {
+            $index = ($index * 26) + (ord($letters[$i]) - ord('A') + 1);
+        }
+
+        return max(0, $index - 1);
     }
 
     /**
