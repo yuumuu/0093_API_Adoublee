@@ -498,12 +498,38 @@ class SourceService
 
     protected function isBlockedIpV6(string $ip): bool
     {
-        return str_starts_with($ip, 'fe80')
-            || str_starts_with($ip, '::1')
-            || str_starts_with($ip, '::ffff:127')
-            || $ip === '::1'
-            || str_starts_with($ip, 'fc')
-            || str_starts_with($ip, 'fd');
+        $packed = @inet_pton(strtolower($ip));
+        if ($packed === false || strlen($packed) !== 16) {
+            return true;
+        }
+
+        // Unspecified (::) and loopback (::1)
+        if ($packed === str_repeat("\x00", 16) || $packed === str_repeat("\x00", 15)."\x01") {
+            return true;
+        }
+
+        // IPv4-mapped IPv6 (::ffff:0:0/96)
+        if (str_starts_with($packed, str_repeat("\x00", 10)."\xff\xff")) {
+            $ipv4 = inet_ntop(substr($packed, 12, 4));
+
+            return $ipv4 === false || $this->isBlockedIp($ipv4);
+        }
+
+        $firstByte = ord($packed[0]);
+        $secondByte = ord($packed[1]);
+
+        // Unique local address (fc00::/7)
+        if (($firstByte & 0xFE) === 0xFC) {
+            return true;
+        }
+
+        // Link-local (fe80::/10)
+        if ($firstByte === 0xFE && ($secondByte & 0xC0) === 0x80) {
+            return true;
+        }
+
+        // Multicast (ff00::/8)
+        return $firstByte === 0xFF;
     }
 
     protected function enforceContentLength(ResponseInterface $response): void
