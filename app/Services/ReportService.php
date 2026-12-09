@@ -66,9 +66,19 @@ class ReportService
 
         $csv = "key_value,row_count,row_numbers\n";
         foreach ($groups as $group) {
-            $csv .= '"'.str_replace('"', '""', $group->key_value).'",'.$group->row_count.',"'.implode(' ', $group->row_numbers).'"'."\n";
+            $safeKey = $this->escapeCsvCell((string) $group->key_value);
+            $csv .= '"'.str_replace('"', '""', $safeKey).'",'.$group->row_count.',"'.implode(' ', $group->row_numbers).'"'."\n";
         }
 
         return $csv;
+    }
+
+    protected function escapeCsvCell(string $value): string
+    {
+        if ($value !== '' && in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            return "'".$value;
+        }
+
+        return $value;
     }
 }
