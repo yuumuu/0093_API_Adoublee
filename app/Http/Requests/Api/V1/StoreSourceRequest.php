@@ -14,8 +14,8 @@ class StoreSourceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'file' => ['sometimes', 'file', 'max:'.(int) config('adoublee.max_upload_size_kb', 10240)],
-            'source_url' => ['sometimes', 'nullable', 'url'],
+            'file' => ['required_without:source_url', 'file', 'max:'.(int) config('adoublee.max_upload_size_kb', 10240)],
+            'source_url' => ['required_without:file', 'nullable', 'url'],
         ];
     }
 
