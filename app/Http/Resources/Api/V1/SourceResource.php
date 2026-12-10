@@ -16,7 +16,6 @@ class SourceResource extends JsonResource
             'type' => $this->type,
             'name' => $this->name,
             'original_name' => $this->original_name,
-            'storage_path' => $this->storage_path,
             'source_url' => $this->source_url,
             'sheet_gid' => $this->sheet_gid,
             'columns' => $this->columns,
