@@ -14,7 +14,6 @@ class ShareResource extends JsonResource
         return [
             'id' => $this->id,
             'report_id' => $this->report_id,
-            'token_hash' => null, // never expose
             'expires_at' => $this->expires_at,
             'revoked_at' => $this->revoked_at,
             'is_active' => $this->resource->isActive(),
