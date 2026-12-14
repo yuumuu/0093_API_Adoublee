@@ -18,52 +18,70 @@ class OpenAiSummarizer implements AiSummarizer
 
     protected int $timeout;
 
+    protected int $maxRetries;
+
     public function __construct(
         Client $http,
         string $baseUrl,
         string $apiKey,
         string $model,
         int $timeout = 30,
+        int $maxRetries = 1,
     ) {
         $this->http = $http;
         $this->baseUrl = rtrim($baseUrl, '/');
         $this->apiKey = $apiKey;
         $this->model = $model;
         $this->timeout = $timeout;
+        $this->maxRetries = max(0, $maxRetries);
     }
 
     public function summarize(array $stats, array $config, array $samples): array
     {
         $prompt = $this->buildPrompt($stats, $config, $samples);
+        $attempts = $this->maxRetries + 1;
+        $lastError = 'AI request failed.';
 
-        try {
-            $response = $this->http->post($this->baseUrl.'/chat/completions', [
-                'timeout' => $this->timeout,
-                'headers' => [
-                    'Authorization' => 'Bearer '.$this->apiKey,
-                    'Content-Type' => 'application/json',
-                ],
-                'json' => [
-                    'model' => $this->model,
-                    'messages' => [
-                        ['role' => 'system', 'content' => 'Anda adalah asisten analis data yang membantu meringkas hasil deteksi duplikasi data tabular. Jawab dalam Bahasa Indonesia, ringkas, dan informatif.'],
-                        ['role' => 'user', 'content' => $prompt],
+        for ($attempt = 1; $attempt <= $attempts; $attempt++) {
+            try {
+                $response = $this->http->post($this->baseUrl.'/chat/completions', [
+                    'timeout' => $this->timeout,
+                    'headers' => [
+                        'Authorization' => 'Bearer '.$this->apiKey,
+                        'Content-Type' => 'application/json',
                     ],
-                    'temperature' => 0.3,
-                    'max_tokens' => 500,
-                ],
-            ]);
+                    'json' => [
+                        'model' => $this->model,
+                        'messages' => [
+                            ['role' => 'system', 'content' => 'Anda adalah asisten analis data yang membantu meringkas hasil deteksi duplikasi data tabular. Jawab dalam Bahasa Indonesia, ringkas, dan informatif.'],
+                            ['role' => 'user', 'content' => $prompt],
+                        ],
+                        'temperature' => 0.3,
+                        'max_tokens' => 500,
+                    ],
+                ]);
 
-            $body = json_decode((string) $response->getBody(), true);
-            $summary = $body['choices'][0]['message']['content'] ?? null;
-            $model = $body['model'] ?? $this->model;
+                $body = json_decode((string) $response->getBody(), true);
+                $summary = $body['choices'][0]['message']['content'] ?? null;
+                $model = $body['model'] ?? $this->model;
 
-            return ['summary' => $summary, 'model' => $model, 'error' => null];
-        } catch (RequestException $e) {
-            return ['summary' => null, 'model' => null, 'error' => $e->getMessage()];
-        } catch (\Throwable $e) {
-            return ['summary' => null, 'model' => null, 'error' => $e->getMessage()];
+                return ['summary' => $summary, 'model' => $model, 'error' => null];
+            } catch (RequestException $e) {
+                $lastError = $e->getMessage();
+                $statusCode = $e->getResponse()?->getStatusCode();
+                $isRetryable = $statusCode === null || $statusCode === 429 || $statusCode >= 500;
+
+                if ($attempt < $attempts && $isRetryable) {
+                    continue;
+                }
+
+                return ['summary' => null, 'model' => null, 'error' => $lastError];
+            } catch (\Throwable $e) {
+                return ['summary' => null, 'model' => null, 'error' => $e->getMessage()];
+            }
         }
+
+        return ['summary' => null, 'model' => null, 'error' => $lastError];
     }
 
     protected function buildPrompt(array $stats, array $config, array $samples): string

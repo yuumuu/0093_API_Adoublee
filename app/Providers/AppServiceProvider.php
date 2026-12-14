@@ -47,6 +47,7 @@ class AppServiceProvider extends ServiceProvider
                 (string) config('adoublee.ai_api_key', ''),
                 $model,
                 (int) config('adoublee.ai_timeout_seconds', 30),
+                (int) config('adoublee.ai_max_retries', 1),
             );
         });
     }
