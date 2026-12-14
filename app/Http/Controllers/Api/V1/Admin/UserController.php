@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Api\V1\BaseController;
+use App\Http\Requests\Api\V1\Admin\StoreAdminUserRequest;
+use App\Http\Requests\Api\V1\Admin\UpdateAdminUserRequest;
 use App\Http\Resources\Api\V1\UserResource;
 use App\Http\Support\ApiProblem;
 use App\Models\User;
@@ -29,34 +31,18 @@ class UserController extends BaseController
         return new UserResource($userService->show($user));
     }
 
-    public function store(Request $request, UserService $userService, AuditService $auditService)
+    public function store(StoreAdminUserRequest $request, UserService $userService, AuditService $auditService)
     {
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:8'],
-            'role' => ['sometimes', 'in:admin,user'],
-            'is_active' => ['sometimes', 'boolean'],
-        ]);
-
-        $user = $userService->store($validated);
+        $user = $userService->store($request->validated());
 
         $auditService->write($this->authUser(), 'admin.user.created', User::class, $user->id, $request);
 
         return response()->json(new UserResource($user), 201);
     }
 
-    public function update(Request $request, User $user, UserService $userService, AuditService $auditService)
+    public function update(UpdateAdminUserRequest $request, User $user, UserService $userService, AuditService $auditService)
     {
-        $validated = $request->validate([
-            'name' => ['sometimes', 'required', 'string', 'max:255'],
-            'email' => ['sometimes', 'required', 'email', 'max:255', 'unique:users,email,'.$user->id],
-            'password' => ['sometimes', 'required', 'string', 'min:8'],
-            'role' => ['sometimes', 'in:admin,user'],
-            'is_active' => ['sometimes', 'boolean'],
-        ]);
-
-        $user = $userService->update($user, $validated);
+        $user = $userService->update($user, $request->validated());
 
         $auditService->write($this->authUser(), 'admin.user.updated', User::class, $user->id, $request);
 
