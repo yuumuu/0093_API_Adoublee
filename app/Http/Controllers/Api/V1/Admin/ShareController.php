@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Api\V1\BaseController;
+use App\Http\Requests\Api\V1\Admin\UpdateAdminShareRequest;
 use App\Http\Resources\Api\V1\ShareResource;
 use App\Models\Share;
 use App\Services\AuditService;
@@ -52,13 +53,9 @@ class ShareController extends BaseController
         return new ShareResource($share->load('report'));
     }
 
-    public function update(Request $request, Share $share, ShareService $shareService, AuditService $auditService)
+    public function update(UpdateAdminShareRequest $request, Share $share, ShareService $shareService, AuditService $auditService)
     {
-        $validated = $request->validate([
-            'expires_in_days' => ['required', 'integer', 'in:1,7,30'],
-        ]);
-
-        $share = $shareService->update($share, $validated);
+        $share = $shareService->update($share, $request->validated());
 
         $auditService->write($this->authUser(), 'admin.share.updated', Share::class, $share->id, $request);
 

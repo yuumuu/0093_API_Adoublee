@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Api\V1\BaseController;
+use App\Http\Requests\Api\V1\Admin\UpdateAdminSourceRequest;
 use App\Http\Resources\Api\V1\SourceResource;
 use App\Http\Support\ApiProblem;
 use App\Models\Source;
@@ -45,11 +46,9 @@ class SourceController extends BaseController
         return new SourceResource($source);
     }
 
-    public function update(Request $request, Source $source, SourceService $sourceService, AuditService $auditService)
+    public function update(UpdateAdminSourceRequest $request, Source $source, SourceService $sourceService, AuditService $auditService)
     {
-        $validated = $request->validate(['name' => ['required', 'string', 'max:255']]);
-
-        $sourceService->rename($source, $validated['name']);
+        $sourceService->rename($source, $request->validated()['name']);
 
         $auditService->write($this->authUser(), 'admin.source.updated', Source::class, $source->id, $request);
 

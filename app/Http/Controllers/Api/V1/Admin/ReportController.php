@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Api\V1\BaseController;
+use App\Http\Requests\Api\V1\Admin\UpdateAdminReportRequest;
 use App\Http\Resources\Api\V1\ReportResource;
 use App\Models\Report;
 use App\Services\AuditService;
@@ -41,14 +42,9 @@ class ReportController extends BaseController
         return new ReportResource($report->load('groups'));
     }
 
-    public function update(Request $request, Report $report, ReportService $reportService, AuditService $auditService)
+    public function update(UpdateAdminReportRequest $request, Report $report, ReportService $reportService, AuditService $auditService)
     {
-        $validated = $request->validate([
-            'title' => ['sometimes', 'required', 'string', 'max:255'],
-            'notes' => ['sometimes', 'nullable', 'string'],
-        ]);
-
-        $report = $reportService->update($report, $validated);
+        $report = $reportService->update($report, $request->validated());
 
         $auditService->write($this->authUser(), 'admin.report.updated', Report::class, $report->id, $request);
 

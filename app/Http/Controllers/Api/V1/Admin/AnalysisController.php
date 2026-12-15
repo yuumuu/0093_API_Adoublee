@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Api\V1\BaseController;
+use App\Http\Requests\Api\V1\Admin\UpdateAdminAnalysisRequest;
 use App\Http\Resources\Api\V1\AnalysisResource;
 use App\Models\Analysis;
 use App\Services\AnalysisService;
@@ -45,15 +46,10 @@ class AnalysisController extends BaseController
         return new AnalysisResource($analysis->load(['source', 'config']));
     }
 
-    public function update(Request $request, Analysis $analysis, AnalysisService $analysisService, AuditService $auditService)
+    public function update(UpdateAdminAnalysisRequest $request, Analysis $analysis, AnalysisService $analysisService, AuditService $auditService)
     {
-        $validated = $request->validate([
-            'label' => ['sometimes', 'required', 'string', 'max:255'],
-            'config_id' => ['sometimes', 'required', 'exists:configs,id'],
-        ]);
-
         try {
-            $analysis = $analysisService->update($this->authUser(), $analysis, $validated);
+            $analysis = $analysisService->update($this->authUser(), $analysis, $request->validated());
         } catch (HttpResponseException $e) {
             throw $e;
         }
