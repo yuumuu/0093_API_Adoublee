@@ -8,7 +8,6 @@ use App\Http\Resources\Api\V1\AnalysisResource;
 use App\Models\Analysis;
 use App\Services\AnalysisService;
 use App\Services\AuditService;
-use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 
 class AnalysisController extends BaseController
@@ -48,11 +47,7 @@ class AnalysisController extends BaseController
 
     public function update(UpdateAdminAnalysisRequest $request, Analysis $analysis, AnalysisService $analysisService, AuditService $auditService)
     {
-        try {
-            $analysis = $analysisService->update($this->authUser(), $analysis, $request->validated());
-        } catch (HttpResponseException $e) {
-            throw $e;
-        }
+        $analysis = $analysisService->update($this->authUser(), $analysis, $request->validated());
 
         $auditService->write($this->authUser(), 'admin.analysis.updated', Analysis::class, $analysis->id, $request);
 
@@ -61,11 +56,7 @@ class AnalysisController extends BaseController
 
     public function destroy(Analysis $analysis, AnalysisService $analysisService, AuditService $auditService, Request $request)
     {
-        try {
-            $analysisService->destroy($this->authUser(), $analysis);
-        } catch (HttpResponseException $e) {
-            throw $e;
-        }
+        $analysisService->destroy($this->authUser(), $analysis);
 
         $auditService->write($this->authUser(), 'admin.analysis.deleted', Analysis::class, $analysis->id, $request);
 

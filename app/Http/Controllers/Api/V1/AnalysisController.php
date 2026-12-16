@@ -9,7 +9,6 @@ use App\Jobs\ProcessAnalysis;
 use App\Models\Analysis;
 use App\Services\AnalysisService;
 use App\Services\AuditService;
-use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 
 class AnalysisController extends BaseController
@@ -50,11 +49,7 @@ class AnalysisController extends BaseController
     {
         $this->authorizeOr404('update', $analysis);
 
-        try {
-            $analysis = $analysisService->update($this->authUser(), $analysis, $request->validated());
-        } catch (HttpResponseException $e) {
-            throw $e;
-        }
+        $analysis = $analysisService->update($this->authUser(), $analysis, $request->validated());
 
         $auditService->write($this->authUser(), 'analysis.updated', Analysis::class, $analysis->id, $request);
 
@@ -65,11 +60,7 @@ class AnalysisController extends BaseController
     {
         $this->authorizeOr404('delete', $analysis);
 
-        try {
-            $analysisService->destroy($this->authUser(), $analysis);
-        } catch (HttpResponseException $e) {
-            throw $e;
-        }
+        $analysisService->destroy($this->authUser(), $analysis);
 
         $auditService->write($this->authUser(), 'analysis.deleted', Analysis::class, $analysis->id, $request);
 
@@ -80,11 +71,7 @@ class AnalysisController extends BaseController
     {
         $this->authorizeOr404('update', $analysis);
 
-        try {
-            $analysis = $analysisService->retry($this->authUser(), $analysis);
-        } catch (HttpResponseException $e) {
-            throw $e;
-        }
+        $analysis = $analysisService->retry($this->authUser(), $analysis);
 
         $auditService->write($this->authUser(), 'analysis.retried', Analysis::class, $analysis->id, $request);
 
