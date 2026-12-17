@@ -12,7 +12,7 @@ use Illuminate\Http\Request;
 
 class AnalysisController extends BaseController
 {
-    public function index(Request $request, AnalysisService $analysisService)
+    public function index(Request $request)
     {
         $filters = $request->only(['user_id', 'status', 'source_id', 'from', 'to']);
         $perPage = $this->perPage($request);

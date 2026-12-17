@@ -36,7 +36,7 @@ class AnalysisController extends BaseController
         return response()->json(new AnalysisResource($analysis->fresh()->load(['source', 'config'])), 202);
     }
 
-    public function show(Request $request, Analysis $analysis, AnalysisService $analysisService, AuditService $auditService)
+    public function show(Request $request, Analysis $analysis, AuditService $auditService)
     {
         $this->authorizeOr404('view', $analysis);
 

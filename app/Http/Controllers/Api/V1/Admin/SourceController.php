@@ -13,7 +13,7 @@ use Illuminate\Http\Request;
 
 class SourceController extends BaseController
 {
-    public function index(Request $request, SourceService $sourceService)
+    public function index(Request $request)
     {
         $filters = $request->only(['user_id', 'search', 'type', 'from', 'to']);
         $perPage = $this->perPage($request);

@@ -12,7 +12,7 @@ use Illuminate\Http\Request;
 
 class ShareController extends BaseController
 {
-    public function index(Request $request, ShareService $shareService)
+    public function index(Request $request)
     {
         $filters = $request->only(['user_id', 'search', 'status']);
         $perPage = $this->perPage($request);

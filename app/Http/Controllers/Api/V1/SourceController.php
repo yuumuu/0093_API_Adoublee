@@ -13,7 +13,7 @@ use Illuminate\Http\Request;
 
 class SourceController extends BaseController
 {
-    public function index(Request $request, SourceService $sourceService)
+    public function index(Request $request)
     {
         $filters = $request->only(['search', 'type', 'from', 'to']);
         $perPage = $this->perPage($request);
@@ -58,7 +58,7 @@ class SourceController extends BaseController
         return response()->json(new SourceResource($source), 201);
     }
 
-    public function show(Request $request, Source $source, SourceService $sourceService, AuditService $auditService)
+    public function show(Request $request, Source $source, AuditService $auditService)
     {
         $this->authorizeOr404('view', $source);
 
