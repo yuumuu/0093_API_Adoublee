@@ -11,7 +11,7 @@ class AuditLogController extends BaseController
 {
     public function index(Request $request, AuditService $auditService)
     {
-        $filters = $request->only(['action', 'actor_id']);
+        $filters = $request->only(['action', 'actor_id', 'from', 'to']);
         $perPage = $this->perPage($request);
 
         return $auditService->index($filters)

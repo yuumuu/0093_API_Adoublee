@@ -31,6 +31,12 @@ class AuditService
         if (! empty($filters['actor_id'])) {
             $query->where('actor_id', $filters['actor_id']);
         }
+        if (! empty($filters['from'])) {
+            $query->whereDate('created_at', '>=', $filters['from']);
+        }
+        if (! empty($filters['to'])) {
+            $query->whereDate('created_at', '<=', $filters['to']);
+        }
 
         return $query->latest();
     }
