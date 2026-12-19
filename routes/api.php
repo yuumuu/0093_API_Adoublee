@@ -28,6 +28,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         'name' => 'Adoublee API',
         'version' => 'v1',
         'status' => 'ok',
+        'documentation' => '/openapi.yaml',
+        'timestamp' => now()->toIso8601String(),
     ]))->name('index');
 
     // ---- Auth (tidak perlu autentikasi) ----
