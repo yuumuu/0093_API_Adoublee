@@ -5,6 +5,7 @@ namespace App\Services\Ai;
 use App\Contracts\AiSummarizer;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Exception\ResponseException;
 
 class OpenAiSummarizer implements AiSummarizer
 {
@@ -36,6 +37,12 @@ class OpenAiSummarizer implements AiSummarizer
         $this->maxRetries = max(0, $maxRetries);
     }
 
+    /**
+     * @param  array<string, mixed>  $stats
+     * @param  array<string, mixed>  $config
+     * @param  array<int, array<int, string>>  $samples
+     * @return array{summary: ?string, model: ?string, error: ?string}
+     */
     public function summarize(array $stats, array $config, array $samples): array
     {
         $prompt = $this->buildPrompt($stats, $config, $samples);
@@ -68,7 +75,7 @@ class OpenAiSummarizer implements AiSummarizer
                 return ['summary' => $summary, 'model' => $model, 'error' => null];
             } catch (RequestException $e) {
                 $lastError = $e->getMessage();
-                $statusCode = $e->getResponse()?->getStatusCode();
+                $statusCode = $e instanceof ResponseException ? $e->getResponse()->getStatusCode() : null;
                 $isRetryable = $statusCode === null || $statusCode === 429 || $statusCode >= 500;
 
                 if ($attempt < $attempts && $isRetryable) {
@@ -84,6 +91,11 @@ class OpenAiSummarizer implements AiSummarizer
         return ['summary' => null, 'model' => null, 'error' => $lastError];
     }
 
+    /**
+     * @param  array<string, mixed>  $stats
+     * @param  array<string, mixed>  $config
+     * @param  array<int, array<int, string>>  $samples
+     */
     protected function buildPrompt(array $stats, array $config, array $samples): string
     {
         $lines = [
