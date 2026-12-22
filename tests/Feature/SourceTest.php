@@ -168,3 +168,36 @@ it('renames and deletes a source, and returns 409 when analysis is queued or pro
         ->deleteJson("{$this->baseUrl}/sources/{$source->id}")
         ->assertStatus(204);
 });
+
+it('decodes XML entities, aligns sparse columns in XLSX, and hides storage_path', function () {
+    $user = User::factory()->create();
+    $tmp = tempnam(sys_get_temp_dir(), 'test_xlsx_sparse_');
+    $zip = new ZipArchive;
+    $zip->open($tmp, ZipArchive::OVERWRITE | ZipArchive::CREATE);
+
+    $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/contenttypes"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>');
+    $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+    $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>');
+    $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+    $zip->addFromString('xl/sharedStrings.xml', '<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>R&amp;D Team</t></si></sst>');
+    $zip->addFromString('xl/worksheets/sheet1.xml', '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>name</t></is></c><c r="C1" t="inlineStr"><is><t>dept</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>A &amp; B</t></is></c><c r="C2" t="s"><v>0</v></c></row></sheetData></worksheet>');
+    $zip->close();
+
+    $file = new UploadedFile($tmp, 'sparse.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+
+    $response = $this->withHeader('Authorization', 'Bearer '.jwtFor($user))
+        ->post("{$this->baseUrl}/sources", ['file' => $file]);
+
+    @unlink($tmp);
+
+    $response->assertStatus(201)
+        ->assertJsonPath('columns', ['name', '', 'dept'])
+        ->assertJsonPath('row_count', 1)
+        ->assertJsonMissingPath('storage_path');
+
+    $sourceId = $response->json('id');
+    $this->withHeader('Authorization', 'Bearer '.jwtFor($user))
+        ->getJson("{$this->baseUrl}/sources/{$sourceId}")
+        ->assertStatus(200)
+        ->assertJsonMissingPath('data.storage_path');
+});
