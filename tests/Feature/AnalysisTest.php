@@ -147,3 +147,75 @@ it('returns 409 on retry when not failed, 409 on update when processing, and 404
 
     $this->withHeader('Authorization', 'Bearer '.jwtFor($other))->getJson("{$this->baseUrl}/analyses/{$done->id}")->assertStatus(404);
 });
+
+it('preserves composite key_value for multi-column duplicate detection', function () {
+    $user = User::factory()->create();
+    $csv = "email,phone,name\n  Alice@Example.com ,08123,Alice 1\nalice@example.com,08123,Alice 2\nalice@example.com,08999,Alice 3\n";
+    Storage::disk('private')->put('sources/composite.csv', $csv);
+
+    $source = Source::factory()->create([
+        'user_id' => $user->id,
+        'type' => 'file',
+        'storage_path' => 'sources/composite.csv',
+        'columns' => ['email', 'phone', 'name'],
+        'row_count' => 3,
+    ]);
+
+    $config = Config::factory()->create([
+        'user_id' => $user->id,
+        'key_columns' => ['email', 'phone'],
+        'normalize_case' => true,
+        'normalize_trim' => true,
+    ]);
+
+    $analysis = Analysis::factory()->create([
+        'user_id' => $user->id,
+        'source_id' => $source->id,
+        'config_id' => $config->id,
+        'status' => 'queued',
+    ]);
+
+    app(AnalysisService::class)->process($analysis);
+
+    $report = Report::where('analysis_id', $analysis->id)->first();
+    expect($report)->not->toBeNull();
+    expect($report->duplicate_group_count)->toBe(1);
+    expect($report->affected_row_count)->toBe(2);
+    expect($report->groups()->first()->key_value)->toBe('Alice@Example.com | 08123');
+});
+
+it('stores custom label and requeues analysis when config_id changes', function () {
+    Queue::fake();
+
+    $user = User::factory()->create();
+    $source = Source::factory()->create(['user_id' => $user->id]);
+    $configA = Config::factory()->create(['user_id' => $user->id]);
+    $configB = Config::factory()->create(['user_id' => $user->id]);
+    $token = jwtFor($user);
+
+    $create = $this->withHeader('Authorization', 'Bearer '.$token)
+        ->postJson("{$this->baseUrl}/analyses", [
+            'source_id' => $source->id,
+            'config_id' => $configA->id,
+            'label' => 'Audit Pelanggan Q4',
+            'ai_consent' => true,
+        ]);
+
+    $create->assertStatus(202)
+        ->assertJsonPath('label', 'Audit Pelanggan Q4');
+
+    $analysisId = $create->json('id');
+    Analysis::whereKey($analysisId)->update(['status' => 'done']);
+
+    Queue::assertPushed(ProcessAnalysis::class, 1);
+
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->patchJson("{$this->baseUrl}/analyses/{$analysisId}", [
+            'config_id' => $configB->id,
+        ])
+        ->assertStatus(200)
+        ->assertJsonPath('data.config_id', $configB->id)
+        ->assertJsonPath('data.status', 'queued');
+
+    Queue::assertPushed(ProcessAnalysis::class, 2);
+});
