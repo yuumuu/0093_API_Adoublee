@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\Analysis;
+use App\Models\AuditLog;
+use App\Models\Config;
 use App\Models\Report;
 use App\Models\Share;
 use App\Models\Source;
@@ -113,4 +115,54 @@ it('allows admin to list, filter by user_id, view, update, and delete resources 
     $this->withHeader('Authorization', 'Bearer '.$token)
         ->getJson("{$this->baseUrl}/admin/audit-logs")
         ->assertStatus(200);
+});
+
+it('allows admin to delete shares, update analyses with owner config, and filter audit logs', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $owner = User::factory()->create();
+    $token = jwtFor($admin);
+
+    $source = Source::factory()->create(['user_id' => $owner->id]);
+    $configA = Config::factory()->create(['user_id' => $owner->id]);
+    $configB = Config::factory()->create(['user_id' => $owner->id]);
+    $analysis = Analysis::factory()->create([
+        'user_id' => $owner->id,
+        'source_id' => $source->id,
+        'config_id' => $configA->id,
+        'status' => 'done',
+    ]);
+    $report = Report::factory()->create(['user_id' => $owner->id, 'analysis_id' => $analysis->id]);
+    $share = Share::factory()->create(['user_id' => $owner->id, 'report_id' => $report->id]);
+
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->patchJson("{$this->baseUrl}/admin/analyses/{$analysis->id}", [
+            'label' => 'Updated by Admin',
+            'config_id' => $configB->id,
+        ])
+        ->assertStatus(200)
+        ->assertJsonPath('data.label', 'Updated by Admin')
+        ->assertJsonPath('data.config_id', $configB->id);
+
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->deleteJson("{$this->baseUrl}/admin/shares/{$share->id}")
+        ->assertStatus(204);
+
+    expect(Share::find($share->id))->toBeNull();
+
+    AuditLog::create([
+        'actor_id' => $admin->id,
+        'action' => 'custom.old',
+        'target_type' => Share::class,
+        'target_id' => $share->id,
+        'ip' => '127.0.0.1',
+        'created_at' => now()->subDays(10),
+    ]);
+
+    $logs = $this->withHeader('Authorization', 'Bearer '.$token)
+        ->getJson("{$this->baseUrl}/admin/audit-logs?action=admin.share.deleted&from=".now()->subDay()->toDateString().'&to='.now()->toDateString());
+
+    $logs->assertStatus(200)
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.action', 'admin.share.deleted')
+        ->assertJsonPath('data.0.actor.id', $admin->id);
 });
