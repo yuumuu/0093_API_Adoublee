@@ -54,3 +54,27 @@ it('returns 404 when accessing another user report', function () {
         ->getJson("{$this->baseUrl}/reports/{$report->id}")
         ->assertStatus(404);
 });
+
+it('sanitizes potential CSV formula injection and rejects unsupported export formats', function () {
+    $user = User::factory()->create();
+    $token = jwtFor($user);
+
+    $report = Report::factory()->create(['user_id' => $user->id]);
+    ReportGroup::factory()->create([
+        'report_id' => $report->id,
+        'key_value' => '=SUM(A1:A2)',
+        'row_count' => 2,
+        'row_numbers' => [1, 2],
+    ]);
+
+    $export = $this->withHeader('Authorization', 'Bearer '.$token)
+        ->get("{$this->baseUrl}/reports/{$report->id}/export?format=csv");
+
+    $export->assertStatus(200);
+    expect($export->getContent())->toContain('"\'=SUM(A1:A2)"');
+
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->getJson("{$this->baseUrl}/reports/{$report->id}/export?format=pdf")
+        ->assertStatus(422)
+        ->assertHeader('Content-Type', 'application/problem+json');
+});
