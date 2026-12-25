@@ -17,6 +17,12 @@ it('rejects non-HTTPS and private/loopback/link-local IPs in SSRF guard', functi
     'private 10.x' => 'https://10.0.0.1/internal.csv',
     'metadata 169.254' => 'https://169.254.169.254/latest/meta-data/',
     'private 192.168' => 'https://192.168.1.1/file.csv',
+    'ipv6 loopback' => 'https://[::1]/a.csv',
+    'ipv6 link-local' => 'https://[fe80::1]/a.csv',
+    'ipv6 ula fc00' => 'https://[fc00::1]/a.csv',
+    'ipv6 ula fd12' => 'https://[fd12::1]/a.csv',
+    'ipv4-mapped loopback' => 'https://[::ffff:127.0.0.1]/a.csv',
+    'ipv4-mapped private' => 'https://[::ffff:10.0.0.1]/a.csv',
 ]);
 
 it('rejects redirects to private IPs', function () {
