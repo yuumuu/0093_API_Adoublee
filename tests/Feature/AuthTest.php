@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\AuditLog;
 use App\Models\User;
 use App\Services\AuthService;
 use App\Services\JwtService;
@@ -176,4 +177,31 @@ it('logs out, revokes refresh tokens, and blacklists the access token', function
 it('returns 401 for unauthenticated requests', function () {
     $this->getJson("{$this->baseUrl}/me")->assertStatus(401);
     $this->getJson("{$this->baseUrl}/sources")->assertStatus(401);
+});
+
+it('records an audit log entry when login fails and rejects refresh for inactive users', function () {
+    $user = User::factory()->create([
+        'email' => 'auditfail@example.com',
+        'password' => bcrypt('secret123'),
+        'is_active' => true,
+    ]);
+
+    $this->postJson("{$this->baseUrl}/auth/login", [
+        'email' => 'auditfail@example.com',
+        'password' => 'wrong-password',
+    ])->assertStatus(401);
+
+    expect(AuditLog::where('action', 'login.failed')->where('actor_id', $user->id)->exists())->toBeTrue();
+
+    $tokens = app(AuthService::class)->login([
+        'email' => 'auditfail@example.com',
+        'password' => 'secret123',
+    ], '127.0.0.1');
+
+    $user->update(['is_active' => false]);
+
+    $this->postJson("{$this->baseUrl}/auth/refresh", [
+        'refresh_token' => $tokens['refresh_token'],
+    ])->assertStatus(401)
+        ->assertHeader('Content-Type', 'application/problem+json');
 });
