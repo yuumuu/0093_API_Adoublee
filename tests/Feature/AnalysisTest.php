@@ -150,7 +150,7 @@ it('returns 409 on retry when not failed, 409 on update when processing, and 404
 
 it('preserves composite key_value for multi-column duplicate detection', function () {
     $user = User::factory()->create();
-    $csv = "email,phone,name\n  Alice@Example.com ,08123,Alice 1\nalice@example.com,08123,Alice 2\nalice@example.com,08999,Alice 3\n";
+    $csv = "email,phone,name\nAlice@Example.com,08123,Alice 1\n  alice@example.com ,08123,Alice 2\nalice@example.com,08999,Alice 3\n";
     Storage::disk('private')->put('sources/composite.csv', $csv);
 
     $source = Source::factory()->create([

@@ -1,6 +1,9 @@
 <?php
 
 use App\Services\JwtService;
+use Tests\TestCase;
+
+uses(TestCase::class);
 
 it('encodes and validates a signed HS256 JWT token', function () {
     $jwt = new JwtService('test-secret-key', 15);
