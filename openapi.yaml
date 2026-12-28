@@ -629,6 +629,19 @@ paths:
           in: path
           required: true
           schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                key_columns:
+                  type: array
+                  items: { type: string }
+                normalize_case: { type: boolean }
+                normalize_trim: { type: boolean }
       responses:
         '200': { description: Konfigurasi diperbarui }
         '404': { $ref: '#/components/responses/Problem404' }
@@ -670,6 +683,7 @@ paths:
               properties:
                 source_id: { type: integer }
                 config_id: { type: integer }
+                label: { type: string, nullable: true }
                 ai_consent: { type: boolean }
       responses:
         '202': { description: Analisis diantrekan }
@@ -695,6 +709,15 @@ paths:
           in: path
           required: true
           schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label: { type: string }
+                config_id: { type: integer }
       responses:
         '200': { description: Analisis diperbarui }
         '404': { $ref: '#/components/responses/Problem404' }
@@ -754,12 +777,21 @@ paths:
         '404': { $ref: '#/components/responses/Problem404' }
     patch:
       tags: [Reports]
-      summary: Perbarui judul laporan
+      summary: Perbarui judul atau catatan laporan
       parameters:
         - name: report
           in: path
           required: true
           schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                notes: { type: string, nullable: true }
       responses:
         '200': { description: Laporan diperbarui }
         '404': { $ref: '#/components/responses/Problem404' }
@@ -858,6 +890,15 @@ paths:
           in: path
           required: true
           schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expires_in_days]
+              properties:
+                expires_in_days: { type: integer, enum: [1, 7, 30] }
       responses:
         '200': { description: Share diperbarui }
         '404': { $ref: '#/components/responses/Problem404' }
@@ -900,6 +941,19 @@ paths:
     post:
       tags: [Admin]
       summary: Buat pengguna baru oleh admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+                role: { type: string, enum: [user, admin] }
+                is_active: { type: boolean }
       responses:
         '201': { description: Pengguna dibuat }
         '403': { $ref: '#/components/responses/Problem403' }
@@ -923,6 +977,18 @@ paths:
           in: path
           required: true
           schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+                role: { type: string, enum: [user, admin] }
+                is_active: { type: boolean }
       responses:
         '200': { description: Pengguna diperbarui }
     delete:
@@ -975,6 +1041,15 @@ paths:
           in: path
           required: true
           schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
       responses:
         '200': { description: Sumber diperbarui }
     delete:
@@ -1013,6 +1088,15 @@ paths:
           in: path
           required: true
           schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label: { type: string }
+                config_id: { type: integer }
       responses:
         '200': { description: Analisis diperbarui }
     delete:
@@ -1051,6 +1135,15 @@ paths:
           in: path
           required: true
           schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                notes: { type: string, nullable: true }
       responses:
         '200': { description: Laporan diperbarui }
     delete:
@@ -1089,6 +1182,15 @@ paths:
           in: path
           required: true
           schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expires_in_days]
+              properties:
+                expires_in_days: { type: integer, enum: [1, 7, 30] }
       responses:
         '200': { description: Share diperbarui }
     delete:
