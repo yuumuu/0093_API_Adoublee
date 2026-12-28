@@ -305,6 +305,12 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    Problem405:
+      description: Metode HTTP tidak diizinkan
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     Problem409:
       description: Konflik state resource
       content:
@@ -325,6 +331,25 @@ components:
             $ref: '#/components/schemas/Problem'
 
 paths:
+  /:
+    get:
+      tags: [Health]
+      security: []
+      summary: Status dan metadata root API v1
+      responses:
+        '200':
+          description: Status API aktif
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string, example: Adoublee API }
+                  version: { type: string, example: v1 }
+                  status: { type: string, example: ok }
+                  documentation: { type: string, example: /openapi.yaml }
+                  timestamp: { type: string, format: date-time }
+
   /auth/register:
     post:
       tags: [Auth]
@@ -453,6 +478,9 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CursorParam'
         - $ref: '#/components/parameters/PerPageParam'
+        - { name: source_id, in: query, schema: { type: integer } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
       responses:
         '200': { description: Daftar riwayat analisis }
 
@@ -476,6 +504,10 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CursorParam'
         - $ref: '#/components/parameters/PerPageParam'
+        - { name: search, in: query, schema: { type: string } }
+        - { name: type, in: query, schema: { type: string, enum: [file, link] } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
       responses:
         '200': { description: Daftar sumber }
     post:
@@ -553,6 +585,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CursorParam'
         - $ref: '#/components/parameters/PerPageParam'
+        - { name: search, in: query, schema: { type: string } }
       responses:
         '200': { description: Daftar konfigurasi }
     post:
@@ -618,6 +651,10 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CursorParam'
         - $ref: '#/components/parameters/PerPageParam'
+        - { name: status, in: query, schema: { type: string, enum: [queued, processing, done, failed] } }
+        - { name: source_id, in: query, schema: { type: integer } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
       responses:
         '200': { description: Daftar analisis }
     post:
@@ -696,8 +733,12 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CursorParam'
         - $ref: '#/components/parameters/PerPageParam'
+        - { name: search, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
       responses:
         '200': { description: Daftar laporan }
+        '405': { $ref: '#/components/responses/Problem405' }
 
   /reports/{report}:
     get:
@@ -776,6 +817,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CursorParam'
         - $ref: '#/components/parameters/PerPageParam'
+        - { name: search, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string }, description: 'Kombinasi active, expired, revoked dipisahkan koma' }
       responses:
         '200': { description: Daftar share }
     post:
@@ -1077,5 +1120,9 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CursorParam'
         - $ref: '#/components/parameters/PerPageParam'
+        - { name: action, in: query, schema: { type: string } }
+        - { name: actor_id, in: query, schema: { type: integer } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
       responses:
         '200': { description: Daftar audit log }
