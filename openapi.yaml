@@ -76,6 +76,7 @@ components:
         created_at:
           type: string
           format: date-time
+          nullable: true
 
     AuthTokens:
       type: object
@@ -107,6 +108,9 @@ components:
         source_url:
           type: string
           nullable: true
+        sheet_gid:
+          type: string
+          nullable: true
         columns:
           type: array
           items:
@@ -116,6 +120,9 @@ components:
         status:
           type: string
         created_at:
+          type: string
+          format: date-time
+        updated_at:
           type: string
           format: date-time
 
@@ -152,8 +159,16 @@ components:
         status:
           type: string
           enum: [queued, processing, done, failed]
+        ai_consent_at:
+          type: string
+          format: date-time
+          nullable: true
         error_message:
           type: string
+          nullable: true
+        hidden_at:
+          type: string
+          format: date-time
           nullable: true
         started_at:
           type: string
@@ -166,6 +181,9 @@ components:
         created_at:
           type: string
           format: date-time
+        updated_at:
+          type: string
+          format: date-time
 
     Report:
       type: object
@@ -176,6 +194,9 @@ components:
           type: integer
         title:
           type: string
+        notes:
+          type: string
+          nullable: true
         summary:
           type: string
           nullable: true
@@ -187,6 +208,9 @@ components:
           type: string
           nullable: true
         created_at:
+          type: string
+          format: date-time
+        updated_at:
           type: string
           format: date-time
 
@@ -218,7 +242,12 @@ components:
           type: string
           format: date-time
           nullable: true
+        is_active:
+          type: boolean
         created_at:
+          type: string
+          format: date-time
+        updated_at:
           type: string
           format: date-time
 
@@ -230,6 +259,20 @@ components:
         actor_id:
           type: integer
           nullable: true
+        actor:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            email:
+              type: string
+              format: email
+            role:
+              type: string
+              enum: [user, admin]
         action:
           type: string
         target_type:
