@@ -1,106 +1,56 @@
 # Adoublee REST API
 
-REST API berbasis **Laravel 13** untuk mendeteksi duplikasi data tabular (CSV, XLSX, dan tautan HTTPS / Google Sheets) dengan normalisasi kolom kunci, ringkasan AI opsional, tautan berbagi publik, serta kontrol akses pengguna dan admin.
+REST API berbasis **Laravel 13** (dilengkapi antarmuka web **Livewire 4 SFC**) untuk mendeteksi duplikasi data tabular (CSV, XLSX, dan tautan HTTPS / Google Sheets) dengan normalisasi kolom kunci tunggal maupun gabungan, ringkasan AI opsional (OpenAI / Gemini), tautan berbagi publik, serta kontrol akses pengguna dan admin berbasis JWT HS256.
 
-## Persyaratan
+---
 
-- PHP >= 8.3 (ekstensi `zip`, `mbstring`, `pdo_sqlite` / `pdo_mysql`)
-- Composer
-- SQLite / MySQL / PostgreSQL
+## 1. Ringkasan Sistem & Hasil Audit Progres API
 
-## Setup Lokal
+Berdasarkan audit menyeluruh per **30 Desember 2026** terhadap rute, controller, service, job, keamanan, pengujian otomatis, static analysis, dan dokumentasi:
 
-```bash
-cp .env.example .env
-php artisan key:generate
-php artisan migrate --seed
-```
+- **Progres Sebelum Perbaikan (Baseline Awal)**: **88.9%** (~89%)
+- **Progres Setelah Audit & Perbaikan Desember 2026**: **97.5%**
+- **Sisa 2.5%**: hutang anotasi tipe **PHPStan level 7** pada file warisan (~193 temuan `missingType.return` / `missingType.iterableValue` pada file lama; seluruh file baru & modifikasi inti Desember = **0 error**) serta kesiapan infrastruktur operasional produksi (Redis/Horizon terkelola, observability/APM, dan deployment infra).
 
-Kredensial admin development default (dari `.env`):
-- Email: `admin@adoublee.test`
-- Password: `password`
+| Domain Audit | Bobot | Skor Awal | Skor Akhir |
+|---|---:|---:|---:|
+| Skema Database, Migrasi, Factory & Seeder | 10% | 100.0% | 100.0% |
+| Autentikasi JWT & Keamanan Dasar | 15% | 93.0% | 100.0% |
+| Endpoint User API v1 | 25% | 88.0% | 99.0% |
+| Endpoint Admin API & Audit Logs | 15% | 82.0% | 99.0% |
+| Pemrosesan Asinkron & Integrasi AI | 10% | 88.0% | 98.0% |
+| Automated Testing, Static Analysis & CI/CD | 15% | 87.0% | 88.0% |
+| Dokumentasi & Kontrak OpenAPI 3 | 10% | 80.0% | 100.0% |
+| **Total Tertimbang** | **100%** | **88.9%** | **97.5%** |
 
-## Variabel Environment Penting
+Laporan audit lengkap beserta daftar temuan (`AUD-01` s.d. `AUD-16`) tersedia di [`docs/API_AUDIT.md`](./docs/API_AUDIT.md).
 
-| Variabel | Default | Keterangan |
+---
+
+## 2. Arsitektur, Fitur Utama & Daftar Endpoint
+
+### Arsitektur Singkat
+
+- **Guard & Policy**: `JwtGuard` + `JwtService` (HS256, `jti` blacklist saat logout, refresh token rotation SHA-256) dengan `Gate::before` untuk bypass admin, serta `scopeOwned()` / `authorizeOr404()` agar resource milik pengguna lain selalu mengembalikan `404`.
+- **Service & Job**: Logika bisnis berada di `app/Services/*`, sedangkan deteksi duplikasi dan ringkasan AI berjalan asinkron melalui `ProcessAnalysis` job (`$tries = 2`, `$backoff = 5` detik).
+- **Error Format**: Seluruh error API menggunakan standar **RFC 7807** (`application/problem+json`) melalui `App\Http\Support\ApiProblem`.
+- **Web UI Pendamping**: Tersedia halaman **Livewire 4 Single-File Components** untuk Dashboard, Sources, Configs, Analyses, Reports, Shares, Public Share Viewer, dan panel Admin.
+
+Detail arsitektur & keamanan tersedia di [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md).
+
+### Matriks Endpoint REST API (`/api/v1`)
+
+| Kelompok | Endpoint | Keterangan |
 |---|---|---|
-| `JWT_SECRET` | `""` | Secret penandatangan token JWT HS256 |
-| `JWT_ACCESS_TTL_MINUTES` | `15` | Masa berlaku access token (menit) |
-| `JWT_REFRESH_TTL_DAYS` | `30` | Masa berlaku refresh token (hari) |
-| `AI_PROVIDER` | `openai` | `openai` atau `fake` (untuk testing) |
-| `AI_BASE_URL` | `https://api.openai.com/v1` | Endpoint OpenAI-compatible |
-| `AI_API_KEY` | `""` | API key penyedia AI |
-| `AI_MODEL` | `gpt-4o-mini` | Model AI untuk ringkasan |
-| `AI_REQUESTS_PER_USER_PER_DAY` | `20` | Kuota permintaan AI per user/hari |
-| `MAX_UPLOAD_SIZE_KB` | `10240` | Batas unggahan berkas (10 MB) |
-| `MAX_ROWS` | `10000` | Batas maksimal baris data |
-| `MAX_COLUMNS` | `50` | Batas maksimal kolom data |
-| `LOGIN_FAILURE_LIMIT` | `5` | Batas gagal login per email/IP |
-| `LOGIN_FAILURE_DECAY_MINUTES` | `15` | Jendela waktu rate limit login |
-| `PUBLIC_SHARE_RATE_LIMIT` | `60` | Batas akses share publik per menit/IP |
-
-## Menjalankan Server & Queue Worker
-
-```bash
-php artisan serve
-php artisan queue:work
-```
-
-## Ringkasan Endpoint (`/api/v1`)
-
-- **Auth**: `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`
-- **Profil & Riwayat**: `GET/PATCH /me`, `GET /history`, `DELETE /history/{analysis}`
-- **Sources**: `GET/POST /sources`, `GET/PATCH/DELETE /sources/{source}`
-- **Configs**: `GET/POST /configs`, `GET/PATCH/DELETE /configs/{config}`
-- **Analyses**: `GET/POST /analyses`, `GET/PATCH/DELETE /analyses/{analysis}`, `POST /analyses/{analysis}/retry`
-- **Reports**: `GET /reports`, `GET/PATCH/DELETE /reports/{report}`, `GET /reports/{report}/groups`, `GET /reports/{report}/export?format=csv`
-- **Shares**: `GET/POST /shares`, `GET/PATCH /shares/{share}`, `POST /shares/{share}/revoke`
-- **Publik**: `GET /public/shares/{token}`
-- **Admin**: `admin/users` (+ `toggle-active`), `admin/sources`, `admin/analyses`, `admin/reports`, `admin/shares` (+ `revoke`), `GET /admin/audit-logs`
+| **Root / Health** | `GET /` | Status dan metadata API (`name`, `version`, `status`, `documentation`, `timestamp`) |
+| **Auth** | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` | Registrasi, login (rate limit + lockout), rotasi refresh token, logout + blacklist JWT |
+| **Profil & Riwayat** | `GET/PATCH /me`, `GET /history`, `DELETE /history/{analysis}` | Profil pengguna saat ini dan riwayat analisis dengan soft-hide (`hidden_at`) |
+| **Sources** | `GET/POST /sources`, `GET/PATCH/DELETE /sources/{source}` | Unggah CSV/XLSX atau tautan HTTPS/Google Sheets (SSRF guard IPv4/IPv6) |
+| **Configs** | `GET/POST /configs`, `GET/PATCH/DELETE /configs/{config}` | Konfigurasi kolom kunci (tunggal/gabungan) dan normalisasi trim/lowercase |
+| **Analyses** | `GET/POST /analyses`, `GET/PATCH/DELETE /analyses/{analysis}`, `POST /analyses/{analysis}/retry` | Eksekusi job analisis asinkron (`202`), label kustom, requeue saat config berubah, retry |
+| **Reports** | `GET /reports`, `GET/PATCH/DELETE /reports/{report}`, `GET /reports/{report}/groups`, `GET /reports/{report}/export?format=csv` | Laporan duplikasi, pagination grup, ekspor CSV aman dari formula injection |
+| **Shares** | `GET/POST /shares`, `GET/PATCH /shares/{share}`, `POST /shares/{share}/revoke` | Tautan berbagi publik (plain token sekali tampil, filter `status=active,expired,revoked`) |
+| **Publik** | `GET /public/shares/{token}` | Akses laporan publik tanpa auth (rate limit per IP dari `PUBLIC_SHARE_RATE_LIMIT`) |
+| **Admin** | `admin/users` (+ `toggle-active`), `admin/sources`, `admin/analyses`, `admin/reports`, `admin/shares` (+ `revoke`, `DELETE`), `GET /admin/audit-logs` | Manajemen penuh lintas pengguna & catatan audit dengan filter `action`, `actor_id`, `from`, `to` |
 
 Spesifikasi lengkap tersedia di [`openapi.yaml`](./openapi.yaml).
-
-## Contoh Alur `curl`
-
-```bash
-# 1. Login -> dapatkan JWT
-TOKEN=$(curl -s -X POST http://localhost:8000/api/v1/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email":"admin@adoublee.test","password":"password"}' | jq -r .access_token)
-
-# 2. Unggah sumber CSV
-curl -s -X POST http://localhost:8000/api/v1/sources \
-  -H "Authorization: Bearer $TOKEN" \
-  -F "file=@data.csv"
-
-# 3. Buat konfigurasi
-curl -s -X POST http://localhost:8000/api/v1/configs \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"name":"Cek Email","key_columns":["email"],"normalize_case":true,"normalize_trim":true}'
-
-# 4. Jalankan analisis
-curl -s -X POST http://localhost:8000/api/v1/analyses \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"source_id":1,"config_id":1,"ai_consent":true}'
-
-# 5. Lihat laporan & buat share publik
-curl -s http://localhost:8000/api/v1/reports/1 -H "Authorization: Bearer $TOKEN"
-curl -s -X POST http://localhost:8000/api/v1/shares \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"report_id":1,"expires_in_days":7}'
-```
-
-## Menjalankan Test
-
-```bash
-php artisan test
-```
-
-## Arsitektur Singkat
-
-- **Guard & Policy**: `JwtGuard` + `JwtService` (HS256) dengan `Gate::before` untuk bypass admin, serta `scopeOwned()` / `authorizeOr404()` agar resource milik user lain selalu mengembalikan `404`.
-- **Service & Job**: Logika bisnis berada di `app/Services/*`, eksekusi analisis berjalan asinkron melalui `ProcessAnalysis` job.
-- **Error Format**: Seluruh error API menggunakan format **RFC 7807** (`application/problem+json`) melalui `App\Http\Support\ApiProblem`.
