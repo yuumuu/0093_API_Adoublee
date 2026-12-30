@@ -204,11 +204,12 @@ Berikut adalah linimasa pengembangan proyek Adoublee API yang direkonstruksi sec
 - **Pengujian Fitur Inti & Keamanan** (`ab45c36`, `be9982d`, `7e6f12a`, `eadea2a`, `3e7306e`, `ed61d62`): Penambahan `HistoryTest`, test composite keys & requeue analisis, test XLSX entitas XML/sparse columns & penyembunyian `storage_path`, sanitasi CSV & format ekspor tidak valid, test admin hapus share/update analisis/filter audit log, serta `ApiContractTest` untuk respons `405` dan root metadata.
 - **Pengujian Unit & Auth Lanjutan** (`d18323b`, `49dd176`, `962206f`, `a7c1109`, `12173b8`, `f984a09`): Penambahan `JwtServiceTest`, perluasan `SsrfGuardTest` untuk IPv6 & mapped private addresses, penambahan `OpenAiSummarizerTest`, test filter status share & absennya `token_hash`, verifikasi audit log `login.failed` & penolakan refresh akun non-aktif, serta penyelarasan fixture test (`118/118 passed`).
 
-📅 **Minggu 5 (28 Desember 2026 - 30 Desember 2026)**
+📅 **Minggu 5 (28 Desember 2026 - 31 Desember 2026)**
 
 - **Sinkronisasi Spesifikasi OpenAPI 3** (`7c7d2fd`, `70a3705`, `301d47b`): Penyelarasan schema resource dengan implementasi aktual, dokumentasi endpoint `/`, respons `Problem405`, query parameter filter, dan skema `requestBody` pada endpoint update & admin.
 - **Laporan Audit & Dokumentasi Arsitektur** (`cd27957`, `f0e3a75`): Penyusunan laporan audit progres API lengkap di `docs/API_AUDIT.md` dan dokumentasi arsitektur serta desain keamanan sistem di `docs/ARCHITECTURE.md`.
-- **Pembaruan Dokumentasi README** (`1d0517b`, `18a8a69`, `ebfa8df`): Pembaruan ringkasan sistem, hasil audit progres API, matriks endpoint, panduan setup lokal & tabel `.env`, contoh alur `curl`, kontrol keamanan, serta linimasa mingguan dari riwayat git.
+- **Pembaruan Dokumentasi README** (`1d0517b`, `18a8a69`, `ebfa8df`, `c327ecb`): Pembaruan ringkasan sistem, hasil audit progres API, matriks endpoint, panduan setup lokal & tabel `.env`, contoh alur `curl`, kontrol keamanan, serta linimasa mingguan dari riwayat git.
+- **Penyelarasan Penuh ke PRD Backend v0.1 & SRS Mobile v0.1** (`4ce5fe5`, `f980e00`, `4108762`, `b597486`, `883e386`): Penambahan dokumen `docs/PRD_Backend_Adoublee.md`, audit ulang kesesuaian PRD & SRS (`85.1%` / 10 daftar gap eksplisit), penyelarasan `docs/ARCHITECTURE.md` (konteks Android Compose, 2-job target, katalog RFC 7807 `code`, Wasmer edge, privasi 7 poin), `openapi.yaml` (`DELETE /me`, `POST /me/password`, `Problem.code`, `retry_after`, `ai_status`/`ai_error`, `Problem503`), serta pembaruan `README.md`.
 
 ---
 
