@@ -17,6 +17,7 @@ class ReportResource extends JsonResource
             'title' => $this->title,
             'notes' => $this->notes,
             'summary' => $this->summary,
+            'ai_generated' => $this->summary !== null && $this->summary !== '',
             'duplicate_group_count' => $this->duplicate_group_count,
             'affected_row_count' => $this->affected_row_count,
             'ai_model' => $this->ai_model,

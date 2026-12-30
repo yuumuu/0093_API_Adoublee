@@ -16,6 +16,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property int|null $config_id
  * @property string $label
  * @property string $status
+ * @property string $ai_status
+ * @property string|null $ai_error
+ * @property CarbonInterface|null $ai_retry_after_at
  * @property CarbonInterface|null $ai_consent_at
  * @property string|null $error_message
  * @property CarbonInterface|null $hidden_at
@@ -29,11 +32,12 @@ class Analysis extends Model
     /** @use HasFactory<AnalysisFactory> */
     use HasFactory;
 
-    protected $fillable = ['user_id', 'source_id', 'config_id', 'label', 'status', 'ai_consent_at', 'error_message', 'hidden_at', 'started_at', 'finished_at'];
+    protected $fillable = ['user_id', 'source_id', 'config_id', 'label', 'status', 'ai_status', 'ai_error', 'ai_retry_after_at', 'ai_consent_at', 'error_message', 'hidden_at', 'started_at', 'finished_at'];
 
     protected $hidden = [];
 
     protected $casts = [
+        'ai_retry_after_at' => 'datetime',
         'ai_consent_at' => 'datetime',
         'hidden_at' => 'datetime',
         'started_at' => 'datetime',
