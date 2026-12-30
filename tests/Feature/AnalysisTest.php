@@ -1,7 +1,8 @@
 <?php
 
 use App\Contracts\AiSummarizer;
-use App\Jobs\ProcessAnalysis;
+use App\Jobs\DetectDuplicates;
+use App\Jobs\SummarizeReport;
 use App\Models\Analysis;
 use App\Models\Config;
 use App\Models\Report;
@@ -17,7 +18,7 @@ beforeEach(function () {
     Storage::fake('private');
 });
 
-it('dispatches ProcessAnalysis job when creating an analysis', function () {
+it('dispatches DetectDuplicates job when creating an analysis', function () {
     Queue::fake();
 
     $user = User::factory()->create();
@@ -32,9 +33,10 @@ it('dispatches ProcessAnalysis job when creating an analysis', function () {
         ]);
 
     $response->assertStatus(202)
-        ->assertJsonPath('status', 'queued');
+        ->assertJsonPath('status', 'queued')
+        ->assertJsonPath('ai_status', 'pending');
 
-    Queue::assertPushed(ProcessAnalysis::class);
+    Queue::assertPushed(DetectDuplicates::class);
 });
 
 it('groups duplicates accurately with trim and lowercase normalization', function () {
@@ -207,15 +209,122 @@ it('stores custom label and requeues analysis when config_id changes', function 
     $analysisId = $create->json('id');
     Analysis::whereKey($analysisId)->update(['status' => 'done']);
 
-    Queue::assertPushed(ProcessAnalysis::class, 1);
+    Queue::assertPushed(DetectDuplicates::class, 1);
 
+    // Changing config_id without ai_consent must return 422 AI_CONSENT_REQUIRED
     $this->withHeader('Authorization', 'Bearer '.$token)
         ->patchJson("{$this->baseUrl}/analyses/{$analysisId}", [
             'config_id' => $configB->id,
         ])
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'AI_CONSENT_REQUIRED');
+
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->patchJson("{$this->baseUrl}/analyses/{$analysisId}", [
+            'config_id' => $configB->id,
+            'ai_consent' => true,
+        ])
         ->assertStatus(200)
         ->assertJsonPath('data.config_id', $configB->id)
-        ->assertJsonPath('data.status', 'queued');
+        ->assertJsonPath('data.status', 'queued')
+        ->assertJsonPath('data.ai_status', 'pending');
 
-    Queue::assertPushed(ProcessAnalysis::class, 2);
+    Queue::assertPushed(DetectDuplicates::class, 2);
+});
+
+it('separates DetectDuplicates and SummarizeReport and exposes ai_generated flag', function () {
+    Queue::fake();
+
+    $user = User::factory()->create();
+    Storage::disk('private')->put('sources/split.csv', "email\na@b.com\na@b.com\n");
+    $source = Source::factory()->create(['user_id' => $user->id, 'type' => 'file', 'storage_path' => 'sources/split.csv']);
+    $config = Config::factory()->create(['user_id' => $user->id, 'key_columns' => ['email']]);
+
+    $analysis = Analysis::factory()->create([
+        'user_id' => $user->id,
+        'source_id' => $source->id,
+        'config_id' => $config->id,
+        'status' => 'queued',
+        'ai_status' => 'pending',
+    ]);
+
+    $service = app(AnalysisService::class);
+    $service->detectDuplicates($analysis, dispatchSummary: true);
+
+    Queue::assertPushed(SummarizeReport::class, 1);
+
+    $report = Report::where('analysis_id', $analysis->id)->first();
+    expect($analysis->fresh()->status)->toBe('done')
+        ->and($analysis->fresh()->ai_status)->toBe('pending')
+        ->and($report)->not->toBeNull()
+        ->and($report->summary)->toBeNull();
+
+    $service->summarizeReport($analysis->fresh());
+
+    $analysis->refresh();
+    $report->refresh();
+    expect($analysis->ai_status)->toBe('ok')
+        ->and($report->summary)->not->toBeNull();
+
+    $this->withHeader('Authorization', 'Bearer '.jwtFor($user))
+        ->getJson("{$this->baseUrl}/reports/{$report->id}")
+        ->assertStatus(200)
+        ->assertJsonPath('data.ai_generated', true);
+});
+
+it('records quota_exceeded in worker and returns 429 AI_QUOTA_EXCEEDED on retry', function () {
+    Queue::fake();
+    config([
+        'adoublee.ai_requests_per_user_per_day' => 1,
+        'adoublee.ai_requests_global_per_day' => 200,
+        'adoublee.ai_requests_per_minute' => 8,
+    ]);
+
+    $user = User::factory()->create();
+    Storage::disk('private')->put('sources/aiq.csv', "email\na@b.com\na@b.com\n");
+    $source = Source::factory()->create(['user_id' => $user->id, 'type' => 'file', 'storage_path' => 'sources/aiq.csv']);
+    $config = Config::factory()->create(['user_id' => $user->id, 'key_columns' => ['email']]);
+
+    $service = app(AnalysisService::class);
+
+    $first = Analysis::factory()->create(['user_id' => $user->id, 'source_id' => $source->id, 'config_id' => $config->id, 'status' => 'queued']);
+    $service->process($first);
+    expect($first->fresh()->ai_status)->toBe('ok');
+
+    $second = Analysis::factory()->create(['user_id' => $user->id, 'source_id' => $source->id, 'config_id' => $config->id, 'status' => 'queued']);
+    $service->process($second);
+    $second->refresh();
+    expect($second->status)->toBe('done')
+        ->and($second->ai_status)->toBe('quota_exceeded')
+        ->and($second->ai_retry_after_at)->not->toBeNull();
+
+    $this->withHeader('Authorization', 'Bearer '.jwtFor($user))
+        ->postJson("{$this->baseUrl}/analyses/{$second->id}/retry")
+        ->assertStatus(429)
+        ->assertHeader('Content-Type', 'application/problem+json')
+        ->assertJsonPath('code', 'AI_QUOTA_EXCEEDED')
+        ->assertJsonStructure(['retry_after']);
+});
+
+it('retries AI summary only without asking for ai_consent when ai_status is failed', function () {
+    Queue::fake();
+
+    $user = User::factory()->create();
+    $source = Source::factory()->create(['user_id' => $user->id]);
+    $config = Config::factory()->create(['user_id' => $user->id]);
+    $analysis = Analysis::factory()->create([
+        'user_id' => $user->id,
+        'source_id' => $source->id,
+        'config_id' => $config->id,
+        'status' => 'done',
+        'ai_status' => 'failed',
+        'ai_error' => 'Temporary failure',
+    ]);
+
+    $this->withHeader('Authorization', 'Bearer '.jwtFor($user))
+        ->postJson("{$this->baseUrl}/analyses/{$analysis->id}/retry")
+        ->assertStatus(202)
+        ->assertJsonPath('ai_status', 'pending');
+
+    Queue::assertPushed(SummarizeReport::class, 1);
 });
