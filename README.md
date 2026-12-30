@@ -12,24 +12,23 @@ Dokumen acuan resmi:
 
 ## 1. Ringkasan Sistem & Hasil Audit Progres API
 
-Berdasarkan audit menyeluruh per **31 Desember 2026** mengacu pada **PRD-ADOUBLEE-API v0.1** dan **SRS-ADOUBLEE-v0.1**:
+Berdasarkan audit terbaru per **31 Desember 2026** setelah seluruh gap fungsional `SRS_MOBILE_APP.md` (`SRS-ADOUBLEE-v0.1`) dan `PRD-ADOUBLEE-API v0.1` diimplementasikan:
 
-- **Kesesuaian Penuh terhadap PRD & SRS v0.1**: **85.05% (~85.1%)**
-- **Kestabilan & Kualitas Kode Eksisting**: **97.5%** (**118/118** Pest tests PASS, **495 assertions**, Pint PASS, PHPStan level 7 pada file baru Desember **0 errors**; sisa ~193 backlog anotasi tipe pada file warisan)
+- **Kesesuaian Penuh terhadap PRD & SRS v0.1**: **96.5%** *(naik dari 85.1% — seluruh `GAP-01` s.d. `GAP-09` telah selesai; sisa 3.5% = verifikasi infra produksi Wasmer edge/MySQL 8, uji beban p95, keputusan paket JWT, dan backlog anotasi tipe PHPStan pada file lama)*
+- **Pest Test Suite**: **125 passed / 125 total** (**554 assertions**, 100% PASS)
+- **Laravel Pint**: **PASSED (0 issues)** | **PHPStan Level 7 (file baru Desember)**: **0 errors**
 
-| No | Domain Audit (PRD / SRS v0.1) | Bobot | Skor Kesesuaian | Kontribusi |
+| No | Domain Audit (PRD / SRS v0.1) | Bobot | Skor Sebelum | Skor Akhir |
 |---|---|---:|---:|---:|
-| 1 | Skema Database & Model Data (PRD Bag. 7) | 10% | 88.0% | 8.80% |
-| 2 | Autentikasi JWT & Akun (PRD Bag. 6, 9; SRS 3.1, 3.7) | 15% | 80.0% | 12.00% |
-| 3 | Sumber Data & Validasi Tautan (PRD Bag. 8; SRS 3.2) | 15% | 75.0% | 11.25% |
-| 4 | Analisis Asinkron & Integrasi AI (PRD Bag. 5, 8; SRS 3.3) | 15% | 70.0% | 10.50% |
-| 5 | Laporan, Konfigurasi, Tautan Bagikan & Tamu (SRS 3.4–3.6, 3.8) | 15% | 98.0% | 14.70% |
-| 6 | Admin API & Audit Logs (PRD Bag. 3, 6) | 10% | 98.0% | 9.80% |
-| 7 | Keamanan Error RFC 7807 & Testing/CI (PRD Bag. 9, 10) | 10% | 80.0% | 8.00% |
-| 8 | Dokumentasi & Kontrak OpenAPI 3 (PRD Bag. 10) | 10% | 100.0% | 10.00% |
-| | **Total Tertimbang** | **100%** | — | **85.05%** |
-
-**Ringkasan gap utama yang masih pending di kode (`GAP-01` s.d. `GAP-10`)**: endpoint `DELETE /me` & `POST /me/password`, pemisahan 2 job (`DetectDuplicates` + `SummarizeReport`) beserta kolom `ai_status`/`ai_error`, field `code` & `retry_after` pada error RFC 7807, penyelarasan batas config (5 MB / 5.000 baris / 30 kolom / 100 MB XLSX / timeout 10s / kuota AI 10 user + 200 global WIB + 8/menit), validasi `Content-Type` & blokir `accounts.google.com` (`SOURCE_NOT_PUBLIC`), `ai_consent` ulang saat `config_id` berubah, pagination 50 item/halaman pada share publik, serta evaluasi paket `PHP-Open-Source-Saver/jwt-auth` dan uji **Wasmer edge**.
+| 1 | Skema Database & Model Data (PRD Bag. 7) | 10% | 88.0% | **100.0%** |
+| 2 | Autentikasi JWT & Akun (`DELETE /me`, `POST /me/password`) | 15% | 80.0% | **95.0%** |
+| 3 | Sumber Data & Validasi Tautan (`SOURCE_NOT_PUBLIC`, 5 MB, 100 MB XLSX) | 15% | 75.0% | **98.0%** |
+| 4 | Analisis Asinkron (`DetectDuplicates` + `SummarizeReport`) & Kuota AI WIB | 15% | 70.0% | **100.0%** |
+| 5 | Laporan (`ai_generated`), Config, Share & Public `/groups` | 15% | 98.0% | **100.0%** |
+| 6 | Admin API & Audit Logs | 10% | 98.0% | **100.0%** |
+| 7 | Error RFC 7807 (`code` + `retry_after`), Testing & CI | 10% | 80.0% | **75.5%** |
+| 8 | Dokumentasi & Kontrak OpenAPI 3 | 10% | 100.0% | **100.0%** |
+| | **Total Tertimbang** | **100%** | **85.05%** | **96.50%** |
 
 Laporan lengkap tersedia di [`docs/API_AUDIT.md`](./docs/API_AUDIT.md).
 
@@ -48,8 +47,8 @@ Laporan lengkap tersedia di [`docs/API_AUDIT.md`](./docs/API_AUDIT.md).
 ### Arsitektur Singkat
 
 - **Guard & Policy**: `JwtGuard` + `JwtService` HS256 (`jti` blacklist saat logout, rotasi refresh token SHA-256) dengan `Gate::before` admin serta `scopeOwned()` / `authorizeOr404()` (resource milik pengguna lain selalu `404`). *(PRD v0.1 menargetkan `PHP-Open-Source-Saver/jwt-auth` sebagai keputusan paket JWT.)*
-- **Service & Job**: Logika bisnis berada di `app/Services/*`. Saat ini analisis dijalankan oleh 1 job `ProcessAnalysis` (`$tries = 2`, `$backoff = 5` detik); PRD v0.1 menargetkan pemisahan menjadi `DetectDuplicates` dan `SummarizeReport` dengan `ai_status` / `ai_error` terpisah.
-- **Error Format**: Menggunakan **RFC 7807** (`application/problem+json`) melalui `App\Http\Support\ApiProblem` *(penambahan field `code` dan `retry_after` sesuai PRD/SRS masuk backlog `GAP-04`)*.
+- **Service & Job**: Logika bisnis berada di `app/Services/*`. Pipeline analisis dipisahkan menjadi 2 job asinkron: `DetectDuplicates` (membuat laporan langsung) dan `SummarizeReport` (kuota AI WIB 3 lapis + `ai_status`, `ai_error`, `ai_retry_after_at`).
+- **Error Format**: Menggunakan **RFC 7807** (`application/problem+json`) melalui `App\Http\Support\ApiProblem` dengan 9 kode error standar SRS Bag. 4.4 dan `retry_after`.
 - **Web UI Pendamping**: Antarmuka web **Livewire 4 SFC** tersedia sebagai bonus pendamping; antarmuka admin web berada pada dokumen terpisah dalam PRD v0.1.
 
 Detail arsitektur & keamanan tersedia di [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md).
@@ -60,15 +59,14 @@ Detail arsitektur & keamanan tersedia di [`docs/ARCHITECTURE.md`](./docs/ARCHITE
 |---|---|---|---|
 | **Root / Health** | `GET /` | Tersedia | Metadata API (`name`, `version`, `status`, `documentation`, `timestamp`) |
 | **Auth** | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` | Tersedia | Registrasi, login (lockout 5x/15m), rotasi refresh token, logout + blacklist JWT |
-| **Profil** | `GET /me`, `PATCH /me` | Tersedia | Ambil & perbarui nama profil pengguna |
-| **Akun (Target v0.1)** | `DELETE /me`, `POST /me/password` | Pending (PRD/SRS) | Hapus akun permanen (`409` bila ada analisis aktif) & ganti kata sandi (`GAP-01`, `GAP-02`) |
+| **Profil & Akun** | `GET/PATCH/DELETE /me`, `POST /me/password` | Tersedia | Lihat/ubah nama, ganti kata sandi (cabut token lain), hapus akun permanen (`409` bila ada analisis aktif) |
 | **Riwayat** | `GET /history`, `DELETE /history/{analysis}` | Tersedia | Daftar riwayat analisis & soft-hide (`hidden_at`) tanpa menghapus laporan |
-| **Sources** | `GET/POST /sources`, `GET/PATCH/DELETE /sources/{source}` | Tersedia (sebagian) | Unggah CSV/XLSX atau tautan HTTPS/Google Sheets + SSRF IPv4/IPv6 *(cek `Content-Type`/`SOURCE_NOT_PUBLIC`/100 MB XLSX masih pending, `GAP-07`)* |
+| **Sources** | `GET/POST /sources`, `GET/PATCH/DELETE /sources/{source}` | Tersedia | Unggah CSV/XLSX (5 MB, 5k baris, 30 kolom, 100 MB XLSX) atau tautan HTTPS/Google Sheets + SSRF/MIME/HTML guard (`SOURCE_NOT_PUBLIC`) |
 | **Configs** | `GET/POST /configs`, `GET/PATCH/DELETE /configs/{config}` | Tersedia | Konfigurasi kolom kunci (tunggal/gabungan) dan normalisasi trim/lowercase |
-| **Analyses** | `GET/POST /analyses`, `GET/PATCH/DELETE /analyses/{analysis}`, `POST /analyses/{analysis}/retry` | Tersedia (sebagian) | Analisis asinkron (`202`), label kustom, requeue, retry gagal *(split 2 job, `ai_status`, `ai_consent` ulang saat ubah config & retry AI saja masih pending, `GAP-03`, `GAP-08`)* |
-| **Reports** | `GET /reports`, `GET/PATCH/DELETE /reports/{report}`, `GET /reports/{report}/groups`, `GET /reports/{report}/export?format=csv` | Tersedia | Ringkasan, catatan, pagination grup, ekspor CSV aman dari formula injection |
+| **Analyses** | `GET/POST /analyses`, `GET/PATCH/DELETE /analyses/{analysis}`, `POST /analyses/{analysis}/retry` | Tersedia | 2 job terpisah (`DetectDuplicates` → `SummarizeReport`), `ai_status`/`ai_error`/`ai_retry_after_at`, `ai_consent` wajib saat ubah config, retry deteksi atau AI saja (`429 AI_QUOTA_EXCEEDED`) |
+| **Reports** | `GET /reports`, `GET/PATCH/DELETE /reports/{report}`, `GET /reports/{report}/groups`, `GET /reports/{report}/export?format=csv` | Tersedia | Ringkasan (`ai_generated`), catatan, pagination grup, ekspor CSV aman dari formula injection |
 | **Shares** | `GET/POST /shares`, `GET/PATCH /shares/{share}`, `POST /shares/{share}/revoke` | Tersedia | Tautan publik 1/7/30 hari, token SHA-256 sekali tampil, filter `status` |
-| **Publik** | `GET /public/shares/{token}` | Tersedia (sebagian) | Akses tanpa auth (`60/menit/IP`), `404` identik *(pagination maks 50 item/halaman `REQ-TMU-04` masih pending, `GAP-09`)* |
+| **Publik** | `GET /public/shares/{token}`, `GET /public/shares/{token}/groups` | Tersedia | Akses tanpa auth (`60/menit/IP`), `ai_generated`, pagination grup maks 50/hal, `404 SHARE_NOT_AVAILABLE` identik |
 | **Admin** | `admin/users` (+ `toggle-active`), `admin/sources`, `admin/analyses`, `admin/reports`, `admin/shares` (+ `revoke`, `DELETE`), `GET /admin/audit-logs` | Tersedia | Manajemen lintas pengguna & audit log dengan filter `action`, `actor_id`, `from`, `to` |
 
 Spesifikasi lengkap tersedia di [`openapi.yaml`](./openapi.yaml).
@@ -96,28 +94,33 @@ npm install && npm run build
 
 Kredensial admin awal dibaca dari variabel environment `ADMIN_NAME`, `ADMIN_EMAIL`, dan `ADMIN_PASSWORD` di `.env` (default `.env.example`: `admin@example.com`).
 
-### Variabel Environment Penting (Default Kode vs Target PRD/SRS v0.1)
+### Variabel Environment Penting (Selaras PRD/SRS v0.1)
 
-| Variabel | Default Kode Saat Ini | Target PRD / SRS v0.1 | Keterangan |
-|---|---|---|---|
-| `JWT_SECRET` | `""` | Wajib diset | Secret penandatangan token JWT HS256 |
-| `JWT_ACCESS_TTL_MINUTES` | `15` | `15` | Masa berlaku access token (menit) |
-| `JWT_REFRESH_TTL_DAYS` | `30` | `30` | Masa berlaku refresh token (hari) |
-| `AI_PROVIDER` | `openai` | `gemini` | `gemini`, `openai`, atau `fake` (testing) |
-| `AI_BASE_URL` | `https://api.openai.com/v1` | Gemini endpoint | Endpoint OpenAI-compatible |
-| `AI_API_KEY` | `""` | Wajib diset | API key penyedia AI (hanya di server) |
-| `AI_MODEL` | `gpt-4o-mini` | Model Flash | Model AI (`gemini-2.5-flash` bila `AI_PROVIDER=gemini`) |
-| `AI_TIMEOUT_SECONDS` | `30` | `30` | Timeout permintaan HTTP ke provider AI |
-| `AI_MAX_RETRIES` | `1` | `1` | Jumlah retry otomatis pada error jaringan / HTTP `429` / `5xx` |
-| `AI_REQUESTS_PER_USER_PER_DAY` | `20` | **`10`** (+ **200 global/WIB**, **8/menit**) | Kuota permintaan AI per user/hari |
-| `AI_SAMPLE_ROWS` | `20` | `20` | Maksimal baris sampel yang dikirim ke AI |
-| `MAX_UPLOAD_SIZE_KB` | `10240` (10 MB) | **`5120` (5 MB)** | Batas unggahan berkas & respons tautan |
-| `MAX_ROWS` | `10000` | **`5000`** | Batas maksimal baris data |
-| `MAX_COLUMNS` | `50` | **`30`** | Batas maksimal kolom data |
-| `MAX_SHARE_GROUPS` | `500` | Pagination maks **`50`/hal** | Batas grup duplikat pada respons share publik |
-| `LOGIN_FAILURE_LIMIT` | `5` | `5` | Batas gagal login per email/IP |
-| `LOGIN_FAILURE_DECAY_MINUTES` | `15` | `15` | Jendela waktu lockout login (menit) |
-| `PUBLIC_SHARE_RATE_LIMIT` | `60` | `60` | Batas akses share publik per menit/IP |
+| Variabel | Default Aktif | Keterangan |
+|---|---|---|
+| `JWT_SECRET` | `""` | Secret penandatangan token JWT HS256 |
+| `JWT_ACCESS_TTL_MINUTES` | `15` | Masa berlaku access token (menit) |
+| `JWT_REFRESH_TTL_DAYS` | `30` | Masa berlaku refresh token (hari) |
+| `AI_PROVIDER` | `openai` | `gemini`, `openai`, atau `fake` (testing) |
+| `AI_BASE_URL` | `https://api.openai.com/v1` | Endpoint OpenAI-compatible (otomatis ke Gemini bila `AI_PROVIDER=gemini`) |
+| `AI_API_KEY` | `""` | API key penyedia AI (hanya di server) |
+| `AI_MODEL` | `gpt-4o-mini` | Model AI (otomatis `gemini-2.5-flash` bila `AI_PROVIDER=gemini`) |
+| `AI_TIMEOUT_SECONDS` | `30` | Timeout permintaan HTTP ke provider AI |
+| `AI_MAX_RETRIES` | `1` | Jumlah retry otomatis pada error jaringan / HTTP `429` / `5xx` |
+| `AI_REQUESTS_PER_USER_PER_DAY` | `10` | Kuota permintaan AI per user/hari (WIB) |
+| `AI_REQUESTS_GLOBAL_PER_DAY` | `200` | Kuota permintaan AI global/hari (WIB) |
+| `AI_REQUESTS_PER_MINUTE` | `8` | Laju maksimum permintaan AI per menit |
+| `AI_QUOTA_TIMEZONE` | `Asia/Jakarta` | Zona waktu reset kuota AI (WIB) |
+| `AI_SAMPLE_ROWS` | `20` | Maksimal baris sampel yang dikirim ke AI |
+| `MAX_UPLOAD_SIZE_KB` | `5120` (5 MB) | Batas unggahan berkas & respons tautan |
+| `MAX_ROWS` | `5000` | Batas maksimal baris data |
+| `MAX_COLUMNS` | `30` | Batas maksimal kolom data |
+| `MAX_XLSX_UNCOMPRESSED_MB` | `100` | Batas isi XLSX tidak terkompresi |
+| `SOURCE_FETCH_TIMEOUT_SECONDS` | `10` | Timeout unduhan tautan sumber |
+| `MAX_SHARE_GROUPS` | `500` | Maksimal grup pada `GET /public/shares/{token}` (endpoint `/groups` maks `50`/hal) |
+| `LOGIN_FAILURE_LIMIT` | `5` | Batas gagal login per email/IP |
+| `LOGIN_FAILURE_DECAY_MINUTES` | `15` | Jendela waktu lockout login (menit) |
+| `PUBLIC_SHARE_RATE_LIMIT` | `60` | Batas akses share publik per menit/IP |
 
 ### Menjalankan Server, Queue Worker & Catatan Deployment
 
@@ -222,7 +225,7 @@ Berikut adalah linimasa pengembangan proyek Adoublee API yang direkonstruksi sec
 - **Proteksi Data Internal**: `storage_path` disembunyikan dari `SourceResource`; `token_hash` dihilangkan dari `ShareResource`; plain share token (min 128 bit) hanya ditampilkan sekali saat pembuatan.
 - **Sanitasi Ekspor CSV**: mencegah formula injection pada sel CSV yang diawali `=`, `+`, `-`, `@`, tab, atau carriage return.
 - **Isolasi Tenant**: `authorizeOr404()` mengembalikan `404` untuk resource milik pengguna lain.
-- **Kode Error Standar RFC 7807 (Target PRD Bag. 9 & SRS Bag. 4.4)**: seluruh respons `application/problem+json` ditargetkan menyertakan kolom `code` (`VALIDATION_FAILED`, `SOURCE_NOT_PUBLIC`, `SOURCE_UNSUPPORTED`, `SOURCE_LIMIT`, `AI_CONSENT_REQUIRED`, `AI_QUOTA_EXCEEDED` + `retry_after`, `AI_UNAVAILABLE`, dan `CONFLICT`). *(Saat ini `code` dan `retry_after` masuk backlog `GAP-04`.)*
+- **Kode Error Standar RFC 7807 (SRS Bag. 4.4)**: seluruh respons `application/problem+json` menyertakan kolom `code` (`VALIDATION_FAILED`, `SOURCE_NOT_PUBLIC`, `SOURCE_UNSUPPORTED`, `SOURCE_LIMIT`, `AI_CONSENT_REQUIRED`, `AI_QUOTA_EXCEEDED` + `retry_after` dari endpoint retry, `SHARE_NOT_AVAILABLE`, `AUTH_FAILED`, dan `CONFLICT`). *`AI_UNAVAILABLE` tidak dikembalikan secara sinkron di v0.1; kegagalan AI di worker dibaca via `GET /api/v1/analyses/{id}`.*
 
 ### Disclaimer AI & Outline Kebijakan Privasi (SRS Bag. 6)
 
@@ -239,7 +242,7 @@ Berikut adalah linimasa pengembangan proyek Adoublee API yang direkonstruksi sec
 ### Menjalankan Pengujian & Quality Gates
 
 ```bash
-# Test suite Pest (118 tests, 495 assertions — 100% PASS)
+# Test suite Pest (125 tests, 554 assertions — 100% PASS)
 php artisan test
 
 # Pemeriksaan gaya kode Laravel Pint (PASS — 0 issues)
