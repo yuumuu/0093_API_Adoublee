@@ -1,27 +1,16 @@
 # Arsitektur Sistem & Desain Keamanan — Adoublee REST API
 
-Dokumen ini menyelaraskan desain arsitektur backend dengan:
+Dokumen ini menggambarkan arsitektur **aktual yang telah diimplementasikan** dan diselaraskan dengan:
+- **SRS Mobile Android**: `SRS_MOBILE_APP.md` (`SRS-ADOUBLEE-v0.1`, versi terbaru)
 - **PRD Backend**: [`docs/PRD_Backend_Adoublee.md`](./PRD_Backend_Adoublee.md) (`PRD-ADOUBLEE-API v0.1`)
-- **SRS Mobile Android**: `SRS_MOBILE_APP.md` (`SRS-ADOUBLEE-v0.1`)
-
-Di setiap bagian yang masih memiliki perbedaan antara **target spesifikasi v0.1** dan **implementasi kode saat ini**, statusnya ditulis secara eksplisit.
 
 ---
 
 ## 1. Konteks Ekosistem & Klien Utama
 
-Adoublee terdiri dari backend **Laravel REST API + MySQL 8** yang melayani:
-
-- **Aplikasi Mobile Android** (klien utama untuk peran **Pengguna** dan **Tamu**):
-  - Stack: **Kotlin**, **Jetpack Compose + Material 3**, **Navigation Compose**, arsitektur **MVVM** dengan `StateFlow`, **Retrofit**, **OkHttp**, **kotlinx.serialization**, **DataStore**, dan **Android Keystore** (**tanpa Room**).
-  - Komunikasi: HTTPS (TLS 1.2+); HTTP cleartext hanya untuk debug emulator (`10.0.2.2`).
-  - Deep link Tamu: `adoublee://share/{token}` (atau input manual URL / token alfanumerik minimal 32 karakter).
-  - Tidak ada parsing CSV/XLSX di perangkat — seluruh pemrosesan data dilakukan backend.
-- **Antarmuka Admin Web**:
-  - Di PRD v0.1, antarmuka web admin berada pada dokumen terpisah.
-  - Di repositori ini tersedia halaman pendamping berbasis **Livewire 4 Single-File Components** (`routes/web.php`, `resources/views/pages/*`) yang berbagi service layer dan policy yang sama.
-
-### Layer Aplikasi Backend
+- **Backend**: **Laravel 13** (**PHP 8.3+**) dengan target basis data **MySQL 8** (SQLite didukung untuk lokal/testing).
+- **Klien Utama — Aplikasi Mobile Android**: Kotlin, Jetpack Compose + Material 3, Navigation Compose, MVVM (`StateFlow`), Retrofit, OkHttp, `kotlinx.serialization`, DataStore, dan Android Keystore (**tanpa Room**). Komunikasi via HTTPS (TLS 1.2+); HTTP cleartext hanya untuk debug emulator (`10.0.2.2`). Deep link Tamu: `adoublee://share/{token}`.
+- **Antarmuka Web Pendamping**: Tersedia halaman **Livewire 4 SFC** opsional (`routes/web.php`) di luar cakupan wajib PRD API & SRS Android v0.1.
 
 ```text
 HTTP Request (/api/v1/*)
@@ -30,12 +19,12 @@ HTTP Request (/api/v1/*)
   ├─ FormRequest Validation (app/Http/Requests/Api/V1/*)
   ├─ Controller (app/Http/Controllers/Api/V1/*)
   │    ├─ Authorization via Policy / authorizeOr404() (404 untuk data milik user lain)
-  │    └─ AuditService::write() untuk tindakan admin & kegagalan login
+  │    └─ AuditService::write() untuk tindakan admin, ubah password, & gagal login
   ├─ Service Layer (app/Services/*)
-  │    └─ Business logic, SSRF guard, parsing CSV/XLSX, ekspor, AI summarizer
-  ├─ Queue Worker (Target v0.1: DetectDuplicates + SummarizeReport | Saat ini: ProcessAnalysis)
-  ├─ Eloquent Models & Migrations (MySQL 8 target; SQLite didukung untuk lokal/testing)
-  └─ JsonResource / ApiProblem (RFC 7807 application/problem+json)
+  │    └─ Business logic, SSRF/MIME/HTML guard, XLSX guard 100MB, ekspor CSV aman
+  ├─ Queue Jobs (app/Jobs/DetectDuplicates.php -> app/Jobs/SummarizeReport.php)
+  ├─ Eloquent Models & Migrations (MySQL 8 target; SQLite lokal/testing)
+  └─ JsonResource / ApiProblem (RFC 7807 + 9 kode error terstruktur + retry_after)
 ```
 
 ---
@@ -46,122 +35,74 @@ HTTP Request (/api/v1/*)
 |---|---|---|
 | **Admin** | JWT (`role: admin`) | Seluruh data lintas pengguna via `/api/v1/admin/*` dan `GET /api/v1/admin/audit-logs` |
 | **Pengguna (`user`)** | JWT (`role: user`) | Hanya resource miliknya (`sources`, `configs`, `analyses`, `reports`, `shares`, `history`, `me`) |
-| **Tamu (`guest`)** | Tanpa autentikasi | Hanya `GET /api/v1/public/shares/{token}` |
+| **Tamu (`guest`)** | Tanpa autentikasi | `GET /api/v1/`, `GET /api/v1/public/shares/{token}`, dan `GET /api/v1/public/shares/{token}/groups` |
 
-### Siklus Token JWT
-- **Access Token**: TTL **15 menit**, klaim `sub`, `role`, `iat`, `exp`, `jti`.
-- **Refresh Token**: TTL **30 hari**, hanya **hash SHA-256** yang disimpan di tabel `refresh_tokens`; diputar setiap kali `POST /api/v1/auth/refresh` dipanggil (token lama langsung dicabut).
-- **Logout (`POST /api/v1/auth/logout`)**: mencabut seluruh refresh token milik pengguna dan mem-blacklist `jti` access token di cache hingga `exp`.
-- **Lockout & Rate Limit Login**: maksimal **5 percobaan gagal per 15 menit** per email & per IP (`audit_logs` mencatat `login.failed`).
-- **Catatan Implementasi vs Keputusan PRD**:
-  - *Saat ini*: memakai custom `JwtService` + `JwtGuard` HS256 (`hash_equals` constant-time).
-  - *Keputusan PRD v0.1*: menggunakan paket `PHP-Open-Source-Saver/jwt-auth` (menjadi item penyelarasan pada Fase 1).
-- **Endpoint Akun Target v0.1 (Pending di Kode)**:
-  - `POST /api/v1/me/password`: ganti kata sandi (`current_password`, `password`) dan cabut refresh token lain.
-  - `DELETE /api/v1/me`: hapus akun permanen beserta seluruh data dan berkas setelah konfirmasi kata sandi (`409 CONFLICT` jika ada analisis `queued`/`processing`).
+- **JWT HS256**: `JwtService` + `JwtGuard` (access token 15 menit, refresh token 30 hari disimpan sebagai SHA-256 hash, rotasi sekali pakai, `jti` blacklist di cache saat logout, lockout login 5x/15 menit). *Catatan*: evaluasi migrasi ke `PHP-Open-Source-Saver/jwt-auth` dicatat di PRD Bag. 12.
+- **`POST /api/v1/me/password`**: verifikasi `current_password`, update hash password, cabut refresh token lain (opsional pertahankan `current_refresh_token`), catat `user.password_updated`, respons `204`.
+- **`DELETE /api/v1/me`**: verifikasi `password`, tolak `409 CONFLICT` jika ada analisis `queued`/`processing`, hapus seluruh berkas fisik di disk `private`, blacklist access token aktif, cabut refresh token, hapus akun permanen (cascade), respons `204`.
 
 ---
 
-## 3. Pipeline Analisis Asinkron & Integrasi AI
+## 3. Pipeline Analisis Asinkron (2 Job) & Kuota AI WIB
 
-### Arsitektur Target PRD v0.1 & SRS v0.1
-1. `POST /api/v1/analyses` memvalidasi `source_id`, `config_id`, dan `ai_consent: true` (jika tidak → `422 AI_CONSENT_REQUIRED`), lalu mengembalikan **`202 Accepted`** dengan `status: queued`.
-2. **Job 1 — `DetectDuplicates`**: membaca data, normalisasi kolom kunci, mengelompokkan duplikat, membuat `reports` dan `report_groups`, lalu mengubah `analyses.status` menjadi `done` (ringkasan AI masih kosong).
-3. **Job 2 — `SummarizeReport` (terpisah)**: memanggil penyedia AI melalui antarmuka `AiSummarizer` (**Gemini API tier gratis — model Flash**).
-   - Payload AI hanya berisi statistik dan **sampel maksimal 20 baris** (berkas mentah tidak pernah dikirim).
-   - Status AI disimpan terpisah di `analyses.ai_status` (`pending`, `ok`, `failed`, `quota_exceeded`) dan `analyses.ai_error`.
-   - Kegagalan AI tidak menghilangkan laporan deteksi duplikasi.
-   - Kuota AI: **10 ringkasan/pengguna/hari**, **200 ringkasan/hari global (zona waktu WIB)**, laju maks **8 permintaan/menit**.
-   - Jika kuota habis: `ai_status = quota_exceeded`, respons **`429 AI_QUOTA_EXCEEDED`** disertai `retry_after`.
-   - Setiap ringkasan AI wajib menampilkan label peringatan bahwa konten dibuat oleh AI dan dapat mengandung kesalahan (`SRS REQ-ANA-08`, `REQ-SAF-03`).
+1. `POST /api/v1/analyses` memvalidasi `source_id`, `config_id`, `ai_consent: true` (jika tidak → `422 AI_CONSENT_REQUIRED`), dan opsional `label`, lalu membuat record (`status: queued`, `ai_status: pending`) dan men-dispatch **`DetectDuplicates`** (`202 Accepted`).
+2. **Job 1 — `DetectDuplicates`** (`$tries = 2`, `$backoff = 5` detik): membaca berkas/tautan, normalisasi kolom kunci, mengelompokkan duplikat (`key_value` gabungan `col1 | col2`), menyimpan `reports` + `report_groups` (`summary = null`), mengubah `status = done`, lalu men-dispatch **`SummarizeReport`**.
+3. **Job 2 — `SummarizeReport`** (`$tries = 2`, `$backoff = 5` detik):
+   - Memeriksa dan mengonsumsi **3 lapis kuota AI** zona waktu **`Asia/Jakarta` (WIB)**:
+     - Per-user harian: **10** permintaan/hari
+     - Global harian: **200** permintaan/hari
+     - Global per-menit: **8** permintaan/menit
+   - Jika kuota habis: set `ai_status = quota_exceeded`, `ai_error`, dan `ai_retry_after_at` (tidak menjadi HTTP 429 di worker).
+   - Payload AI hanya statistik + sampel maks **20 baris** (berkas mentah tidak pernah dikirim).
+   - Provider via `AiSummarizer` (Gemini Flash / OpenAI) dengan retry Guzzle 8 (`instanceof ResponseException`).
+   - Jika sukses: simpan `summary` + `ai_model` pada `reports`, `ai_status = ok`, dan `ReportResource` / `publicShow` mengembalikan **`ai_generated: true`**.
+   - Jika gagal: set `ai_status = failed` + `ai_error` (laporan deteksi tetap tersedia).
 4. **Update & Retry**:
-   - `PATCH /api/v1/analyses/{id}`: bila `config_id` berubah, analisis diantrikan ulang dan `ai_consent` wajib dikirim ulang.
-   - `POST /api/v1/analyses/{id}/retry`: deteksi ulang saat `status = failed`, atau ringkasan AI ulang saat `ai_status` = `failed` / `quota_exceeded` tanpa persetujuan ulang selama konfigurasi tidak berubah.
-
-### Status Implementasi Kode Saat Ini
-- Menggunakan **1 job gabungan `ProcessAnalysis`** (`$tries = 2`, `$backoff = 5` detik).
-- Sudah mendukung `OpenAiSummarizer` (OpenAI & Gemini Flash OpenAI-compatible) dengan retry otomatis Guzzle 8 (`instanceof ResponseException`) untuk error jaringan / `429` / `5xx`, serta `FakeAiSummarizer` untuk testing.
-- Kolom `ai_status` dan `ai_error`, pemisahan 2 job, kuota global 200/hari WIB, dan throttle 8/menit belum diimplementasikan (pesan error AI sementara disimpan di `analyses.error_message`, kuota saat ini `20/user/hari`).
+   - `PATCH /api/v1/analyses/{id}`: jika `config_id` berubah (non-admin), wajib `ai_consent: true` (selain itu `422 AI_CONSENT_REQUIRED`) lalu diantrikan ulang ke `DetectDuplicates`.
+   - `POST /api/v1/analyses/{id}/retry`:
+     - Bila `status = failed`: ulangi `DetectDuplicates` (`202`).
+     - Bila `status = done` dan `ai_status = failed | quota_exceeded`: pre-check kuota tanpa konsumsi; bila habis balas **`429 AI_QUOTA_EXCEEDED`** disertai `retry_after` + header `Retry-After`; bila tersedia ulangi `SummarizeReport` (`202`) tanpa meminta persetujuan ulang.
 
 ---
 
 ## 4. Validasi Sumber Data, Batas Sistem & Pertahanan SSRF
 
-| Parameter | Target PRD / SRS v0.1 | Default Kode Saat Ini |
-|---|---|---|
-| Ukuran berkas / respons tautan | **5 MB** (`5120 KB`) | `10240 KB` (10 MB) |
-| Maksimum baris data | **5.000 baris** | `10.000 baris` |
-| Maksimum kolom | **30 kolom** | `50 kolom` |
-| XLSX tidak terkompresi | **100 MB** (cek metadata sebelum parsing penuh) | Belum divalidasi |
-| Timeout pengambilan tautan | **10 detik** | `15 detik` |
-| Kuota AI per user / hari | **10** (WIB) | `20` |
-| Kuota AI global / hari & laju | **200/hari (WIB)** & **8 req/menit** | Belum diterapkan |
-| Timeout & retry AI | **30 detik**, **1x retry** | `30 detik`, `AI_MAX_RETRIES=1` |
-| Pagination grup share publik | **Maks 50 item/halaman** (`SRS REQ-TMU-04`) | Array `groups` dibatasi 500 item |
+| Parameter | Nilai Default Aktif (`config/adoublee.php`) |
+|---|---|
+| Ukuran berkas / respons tautan | **5 MB** (`5120 KB`) |
+| Maksimum baris data | **5.000 baris** |
+| Maksimum kolom | **30 kolom** |
+| XLSX tidak terkompresi | **100 MB** (cek metadata ZIP sebelum parsing XML) |
+| Timeout pengambilan tautan | **10 detik** |
+| Kuota AI per user / global / menit | **10/hari** / **200/hari (WIB)** / **8/menit** |
+| Timeout & retry AI | **30 detik**, `AI_MAX_RETRIES=1` |
+| Pagination grup share publik | Maks **50 item/halaman** via `GET /public/shares/{token}/groups` |
 
-### Aturan Keamanan Tautan & SSRF (`SourceService::ensureSsrfSafe`)
-- **Sudah aktif di kode**:
-  - Hanya mengizinkan skema `https://` dan maksimal **3 redirect** (setiap hop divalidasi ulang).
-  - Konversi tautan Google Sheets (`docs.google.com/spreadsheets/d/{id}...`) menjadi URL ekspor CSV + ekstraksi `gid`.
-  - Memblokir IPv4 privat, loopback, link-local (`169.254.0.0/16`), CGNAT, multicast, dan reserved.
-  - Memblokir IPv6 via `inet_pton()`: unspecified (`::`), loopback (`::1`), ULA (`fc00::/7`), link-local (`fe80::/10`), multicast (`ff00::/8`), dan IPv4-mapped IPv6 (`::ffff:0:0/96`).
-- **Target PRD/SRS v0.1 yang perlu ditambahkan ke kode**:
-  - Tolak redirect ke `accounts.google.com`.
-  - Whitelist `Content-Type` (`text/csv`, `text/plain`, `application/octet-stream`, atau MIME XLSX); tolak `text/html` dan body berawalan `<!doctype` / `<html` dengan kode **`SOURCE_NOT_PUBLIC`**.
-  - Validasi struktur minimal: ada baris header dan minimal 1 baris data.
-  - Streaming pembacaan CSV & batas ukuran XLSX tidak terkompresi 100 MB.
-
-### Keamanan Data Lainnya
-- **Isolasi Tenant (`authorizeOr404`)**: resource milik pengguna lain selalu mengembalikan `404` (bukan `403`). Admin bypass via `Gate::before`.
-- **Token Share Publik**: minimal 128 bit (implementasi: `Str::random(64)`), hanya hash SHA-256 disimpan di DB, plain token ditampilkan **sekali**. Token salah/kedaluwarsa/dicabut mengembalikan `404` identik.
-- **Penyembunyian Data Internal**: `storage_path` tidak dikirim di `SourceResource`; `token_hash` tidak dikirim di `ShareResource`.
-- **Sanitasi Ekspor CSV**: `ReportService::escapeCsvCell()` memberi awalan `'` pada nilai berawalan `=`, `+`, `-`, `@`, `\t`, atau `\r`.
-- **Rate Limiting Share Publik**: dibaca dari `PUBLIC_SHARE_RATE_LIMIT` (default `60/menit/IP`).
+- **SSRF & Tautan Publik (`SourceService`)**: hanya `https://`, maksimal 3 redirect hop, blokir `accounts.google.com` (`SOURCE_NOT_PUBLIC`), tolak HTTP 401/403 (`SOURCE_NOT_PUBLIC`), whitelist `Content-Type` (`text/csv`, `text/plain`, `application/csv`, `application/octet-stream`, `application/zip`, MIME XLSX), tolak `text/html` & body berawalan `<!doctype`/`<html` (`SOURCE_NOT_PUBLIC`), cek minimal 1 header + 1 baris data (`VALIDATION_FAILED`), serta blokir IPv4/IPv6 privat, loopback, link-local, ULA, multicast, dan mapped-IPv4 (`inet_pton`).
+- **Sanitasi Ekspor CSV**: `ReportService::escapeCsvCell()` mencegah *formula injection* (`=`, `+`, `-`, `@`, `\t`, `\r`).
+- **Privasi & Isolasi**: `authorizeOr404()` → `404` untuk resource user lain; `storage_path` dan `token_hash` tidak diekspos; token share publik invalid/kedaluwarsa/dicabut mengembalikan `404 SHARE_NOT_AVAILABLE` identik.
 
 ---
 
-## 5. Katalog Error RFC 7807 (`application/problem+json`)
+## 5. Katalog 9 Kode Error RFC 7807 (SRS Bag. 4.4)
 
-Seluruh error API dikirim melalui `App\Http\Support\ApiProblem` dan handler exception `bootstrap/app.php`:
-
-```json
-{
-  "type": "https://adoublee.api/problems/ai-quota-exceeded",
-  "title": "Too Many Requests",
-  "status": 429,
-  "code": "AI_QUOTA_EXCEEDED",
-  "detail": "Kuota ringkasan AI harian telah habis.",
-  "retry_after": 3600
-}
-```
-
-> **Catatan**: Implementasi saat ini mengembalikan `type`, `title`, `status`, `detail`, dan `instance`. Penambahan field `code` dan `retry_after` sesuai PRD Bagian 9 & SRS Bagian 4.4 termasuk dalam backlog penyelarasan (`GAP-04`).
-
-| Kode Error (Target v0.1) | HTTP Status | Kondisi |
+| `code` | HTTP Status | Keterangan |
 |---|---:|---|
-| `VALIDATION_FAILED` | `422` | Input request tidak lolos validasi Form Request |
+| `VALIDATION_FAILED` | `422` | Validasi input gagal atau berkas hanya berisi header tanpa baris data |
 | `SOURCE_NOT_PUBLIC` | `422` | Tautan privat, redirect ke `accounts.google.com`, atau respons berupa HTML |
-| `SOURCE_UNSUPPORTED` | `422` | Format/ekstensi/MIME berkas atau `format` ekspor tidak didukung |
-| `SOURCE_LIMIT` | `422` | Melebihi batas ukuran berkas, jumlah baris, kolom, atau XLSX tidak terkompresi |
-| `AI_CONSENT_REQUIRED` | `422` | `ai_consent` tidak dikirim atau bernilai `false` saat membuat analisis (atau ubah `config_id`) |
-| `AI_QUOTA_EXCEEDED` | `429` | Kuota harian/laju AI terlampaui (disertai `retry_after` dalam detik) |
-| `AI_UNAVAILABLE` | `503` | Penyedia AI sedang tidak dapat dihubungi atau mengembalikan gangguan |
-| `CONFLICT` | `409` | Hapus sumber/akun saat analisis antre/berjalan, ubah/hapus analisis `processing`, retry selain `failed`, atau admin hapus/nonaktifkan diri sendiri |
+| `SOURCE_UNSUPPORTED` | `422` | Ekstensi/MIME berkas atau `format` ekspor tidak didukung |
+| `SOURCE_LIMIT` | `422` | Melebihi batas 5 MB, 5.000 baris, 30 kolom, atau 100 MB XLSX tidak terkompresi |
+| `AI_CONSENT_REQUIRED` | `422` | `ai_consent` tidak dikirim/false saat membuat analisis atau mengganti `config_id` |
+| `AI_QUOTA_EXCEEDED` | `429` | Kuota AI habis saat `POST /analyses/{id}/retry` (disertai `retry_after` & header `Retry-After`) |
+| `SHARE_NOT_AVAILABLE` | `404` | Token tautan publik salah, kedaluwarsa, atau dicabut |
+| `AUTH_FAILED` | `401` / `429` | Token tidak valid/expired/di-blacklist, salah kredensial, akun non-aktif, atau lockout login |
+| `CONFLICT` | `409` | Konflik state (hapus sumber/akun saat analisis aktif, ubah/hapus saat `processing`, retry tidak valid, admin hapus/nonaktifkan diri sendiri) |
+
+*`AI_UNAVAILABLE` tidak dikembalikan secara sinkron di v0.1; kegagalan AI di worker dibaca klien melalui `GET /api/v1/analyses/{id}`.*
 
 ---
 
-## 6. Target Deployment & Kebijakan Privasi
+## 6. Deployment Target & Kebijakan Privasi
 
-### Deployment Target (PRD Bag. 1, 8, 12, 13)
-- **Runtime**: Target **Wasmer edge** dengan basis data **MySQL 8** dan driver antrean `database`.
-- **Verifikasi Fase 0 (Risiko Terbuka)**: dukungan **queue worker terus-menerus (`php artisan queue:work`)** dan **koneksi MySQL 8** pada runtime Wasmer edge harus diuji terlebih dahulu. Bila proses latar belakang tidak didukung, worker dijalankan pada host terpisah.
-- **Pola URL Ekspor Google Sheets**: `https://docs.google.com/spreadsheets/d/{id}/export?format=csv&gid={gid}` perlu diuji lintas beberapa spreadsheet publik sebelum diandalkan penuh.
-
-### Outline Kebijakan Privasi (7 Poin — SRS Bagian 6)
-1. **Data yang dikumpulkan**: nama, email, hash kata sandi, berkas/tautan yang diunggah, konfigurasi, dan hasil analisis.
-2. **Data yang dikirim ke Gemini API**: hanya statistik dan maksimal 20 baris contoh setelah persetujuan eksplisit — berkas mentah tidak pernah dikirim.
-3. **Ketentuan tier gratis Gemini**: Google dapat memakai data permintaan untuk meningkatkan produknya; pengguna dapat memilih berhenti menggunakan fitur AI kapan saja.
-4. **Retensi data**: disimpan selama akun aktif dan dihapus permanen (termasuk berkas) saat akun dihapus.
-5. **Hak pengguna**: ubah nama, ubah kata sandi, dan hapus akun melalui menu Profil.
-6. **Keamanan**: HTTPS, hashing kata sandi (bcrypt/argon2id), access token 15 menit, refresh token 30 hari, tautan bagikan bertoken acak.
-7. **Kontak**: email pengembang (dicantumkan pada dokumen kebijakan privasi final sebelum demo/publikasi).
+- **Target Produksi**: **Wasmer edge** dengan **MySQL 8** dan driver antrean `database`. Dukungan queue worker terus-menerus & koneksi MySQL 8 di Wasmer edge perlu diverifikasi pada Fase 0 (fallback: jalankan `queue:work` di host terpisah).
+- **Kebijakan Privasi (7 Poin — SRS Bag. 6)**: pengumpulan data minimal, hanya statistik + maks 20 baris sampel ke Gemini API setelah persetujuan eksplisit, ketentuan tier gratis Google, retensi selama akun aktif & hapus permanen saat akun dihapus, hak ubah nama/password/hapus akun, keamanan HTTPS + hashing + TTL token, serta kontak pengembang.
