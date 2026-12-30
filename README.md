@@ -15,7 +15,7 @@ Dokumen acuan resmi:
 Berdasarkan audit terbaru per **31 Desember 2026** setelah seluruh gap fungsional `SRS_MOBILE_APP.md` (`SRS-ADOUBLEE-v0.1`) dan `PRD-ADOUBLEE-API v0.1` diimplementasikan:
 
 - **Kesesuaian Penuh terhadap PRD & SRS v0.1**: **96.5%** *(naik dari 85.1% — seluruh `GAP-01` s.d. `GAP-09` telah selesai; sisa 3.5% = verifikasi infra produksi Wasmer edge/MySQL 8, uji beban p95, keputusan paket JWT, dan backlog anotasi tipe PHPStan pada file lama)*
-- **Pest Test Suite**: **125 passed / 125 total** (**554 assertions**, 100% PASS)
+- **Pest Test Suite**: **134 passed / 134 total** (**698 assertions**, 100% PASS)
 - **Laravel Pint**: **PASSED (0 issues)** | **PHPStan Level 7 (file baru Desember)**: **0 errors**
 
 | No | Domain Audit (PRD / SRS v0.1) | Bobot | Skor Sebelum | Skor Akhir |
@@ -77,10 +77,10 @@ Spesifikasi lengkap tersedia di [`openapi.yaml`](./openapi.yaml).
 
 ### Persyaratan
 
-- PHP >= 8.3 (ekstensi `zip`, `mbstring`, `pdo_sqlite` / `pdo_mysql`)
+- PHP >= 8.3 (ekstensi `zip`, `mbstring`, `pdo_mysql`, `pdo_sqlite`)
 - Composer
-- Node.js & npm (untuk build aset Livewire 4 / Tailwind)
-- SQLite / MySQL / PostgreSQL
+- Node.js & npm (untuk build aset frontend / Tailwind)
+- **MySQL 8** (default koneksi aplikasi; SQLite `:memory:` dipakai khusus saat menjalankan Pest test suite)
 
 ### Langkah Instalasi
 
@@ -88,11 +88,28 @@ Spesifikasi lengkap tersedia di [`openapi.yaml`](./openapi.yaml).
 cp .env.example .env
 composer install
 php artisan key:generate
+# Pastikan database MySQL `adoublee` sudah dibuat
 php artisan migrate --seed
 npm install && npm run build
 ```
 
-Kredensial admin awal dibaca dari variabel environment `ADMIN_NAME`, `ADMIN_EMAIL`, dan `ADMIN_PASSWORD` di `.env` (default `.env.example`: `admin@example.com`).
+Default koneksi database pada `.env.example` dan `config/database.php` adalah **MySQL 8** (`DB_CONNECTION=mysql`, `DB_HOST=127.0.0.1`, `DB_PORT=3306`, `DB_DATABASE=adoublee`, `DB_USERNAME=root`).
+
+### Akun & Token Demo (`AdminSeeder` + `DemoSeeder`)
+
+`php artisan migrate --seed` bersifat **idempoten** (aman dijalankan berulang) dan mengisi data lengkap (sumber CSV nyata di disk `private`, Google Sheets link, konfigurasi, 5 skenario analisis `done`/`ai_status: ok|failed|quota_exceeded`/`failed`, laporan, grup duplikat, share aktif/kedaluwarsa/dicabut, dan audit log).
+
+| Email | Peran | Status | Password |
+|---|---|---|---|
+| `admin@adoublee.test` *(dari `ADMIN_EMAIL`)* | `admin` | Aktif | `password` *(dari `ADMIN_PASSWORD`)* |
+| `rina@adoublee.test` | `user` | Aktif | `password` |
+| `budi@adoublee.test` | `user` | Aktif | `password` |
+| `siti@adoublee.test` | `user` | Nonaktif | `password` |
+
+Token share publik demo (aktif 30 hari, siap diuji pada `GET /api/v1/public/shares/{token}` dan `/groups`):
+- **Aktif**: `AdoubleeDemoPublicShareToken202600000001`
+- **Kedaluwarsa (`404 SHARE_NOT_AVAILABLE`)**: `AdoubleeDemoExpiredShareToken20260000002`
+- **Dicabut (`404 SHARE_NOT_AVAILABLE`)**: `AdoubleeDemoRevokedShareToken20260000003`
 
 ### Variabel Environment Penting (Selaras PRD/SRS v0.1)
 
@@ -244,7 +261,7 @@ Berikut adalah linimasa pengembangan proyek Adoublee API yang direkonstruksi sec
 ### Menjalankan Pengujian & Quality Gates
 
 ```bash
-# Test suite Pest (125 tests, 554 assertions — 100% PASS)
+# Test suite Pest (134 tests, 698 assertions — 100% PASS)
 php artisan test
 
 # Pemeriksaan gaya kode Laravel Pint (PASS — 0 issues)
