@@ -147,6 +147,50 @@ curl -s -X POST http://localhost:8000/api/v1/shares \
 
 ---
 
+## 4. Progress Mingguan (Weekly Progress)
+
+Berikut adalah linimasa pengembangan proyek Adoublee API yang direkonstruksi secara riil berdasarkan riwayat git commit:
+
+📅 **Fondasi Awal (14 November 2026 - 28 November 2026)**
+
+- **Inisialisasi & Arsitektur Inti** (`df9d696`, `c3740ab`): Inisialisasi proyek Laravel 13 dengan Pest & Boost, penyusunan skema migrasi/model/factory, autentikasi JWT HS256, `JwtGuard`, policy isolasi tenant, serta layanan inti REST API v1.
+- **Pengujian Awal, Spesifikasi & UI Livewire** (`dc0daa1`, `80ad4a7`): Penambahan test suite Pest awal, spesifikasi `openapi.yaml`, `README.md`, antarmuka web Livewire 4 SFC, dukungan provider Gemini, JWT `jti` blacklist saat logout, dan perbaikan kualitas kode.
+
+📅 **Minggu 1 (1 Desember 2026 - 6 Desember 2026)**
+
+- **Konfigurasi & Pembatasan Route** (`80166e1`, `4e3f665`, `f577d59`, `68de32f`): Penambahan `public_share_rate_limit` dan `ai_max_retries` pada `config/adoublee.php`, integrasi throttle `public.shares` dari config, serta pembatasan `Route::apiResource` user & admin hanya pada aksi yang terimplementasi agar rute lain mengembalikan `405`.
+- **Endpoint Hapus Share Admin** (`1c204a1`): Implementasi method `destroy` pada `Admin\ShareController` lengkap dengan pencatatan audit log `admin.share.deleted` sesuai kontrak OpenAPI.
+- **Standarisasi Error RFC 7807** (`3dc0e34`, `0b31ada`, `f8f9564`, `249c1c1`): Penggantian seluruh respons error manual `application/problem+json` di `AuthService`, `AnalysisService`, `ShareService`, `SourceController`, `ReportController`, dan `Admin\UserController` agar terpusat melalui `ApiProblem::respond()`.
+- **Perbaikan Retry Backoff Queue Job** (`55cc74f`): Koreksi properti `$backoff` pada `ProcessAnalysis` dari `5000` detik menjadi `5` detik sesuai konvensi Laravel Queue.
+
+📅 **Minggu 2 (7 Desember 2026 - 13 Desember 2026)**
+
+- **Perbaikan Logika Analisis & Multi-Kolom** (`b00e43f`, `bf3f5eb`): Perbaikan izin update analisis oleh admin agar memakai `Config` milik pemilik analisis, serta pelestarian `key_value` gabungan (`col1 | col2`) untuk deteksi duplikat multi-kolom.
+- **Penyempurnaan Parser XLSX** (`76abffb`, `6806add`): Penambahan decoding entitas XML & penggabungan rich text shared strings serta pemetaan posisi sel renggang (*sparse columns*) dengan `columnLetterToIndex()`.
+- **Hardening Keamanan & Validasi** (`3e87703`, `7f53b50`, `df1c13e`, `0d0bd51`, `c1b11f1`): Sanitasi potensi *formula injection* pada ekspor CSV, penguatan SSRF guard IPv6 & mapped-IPv4 berbasis `inet_pton()`, kewajiban `file` atau `source_url` di `StoreSourceRequest`, penyembunyian `storage_path` dari `SourceResource`, dan penghapusan key `token_hash` dari `ShareResource`.
+- **Standardisasi Audit Log Resource** (`554cf69`, `3e48717`): Pembuatan `AuditLogResource` (termasuk metadata `actor` yang aman nullable) dan integrasinya pada `Admin\AuditLogController`.
+
+📅 **Minggu 3 (14 Desember 2026 - 20 Desember 2026)**
+
+- **Ketahanan AI & Retry Otomatis** (`9f4e951`): Penambahan mekanisme retry otomatis yang dapat dikonfigurasi (`AI_MAX_RETRIES`) pada `OpenAiSummarizer` untuk kegagalan jaringan, HTTP `429`, dan `5xx`.
+- **Ekstraksi FormRequest Admin** (`39fecc1`, `c7bfc66`): Pemindahan validasi inline pada seluruh controller admin ke class `StoreAdminUserRequest`, `UpdateAdminUserRequest`, `UpdateAdminSourceRequest`, `UpdateAdminAnalysisRequest`, `UpdateAdminReportRequest`, dan `UpdateAdminShareRequest`.
+- **Kelengkapan Payload & Fitur API** (`95b95c2`, `15ac080`, `938dccd`, `cd6aaf4`): Penambahan `created_at` pada `UserResource`, dukungan `label` kustom di `StoreAnalysisRequest`, filter rentang tanggal `from`/`to` pada audit logs admin, dan metadata tambahan (`documentation`, `timestamp`) di `GET /api/v1`.
+- **Refactor & Kebersihan Kode** (`9d2e305`, `90e40cf`, `0215d4c`, `633fb97`): Penghapusan blok `try/catch HttpResponseException` redundan, pembersihan parameter dependency injection tak terpakai, penghapusan duplikasi `withMiddleware()` di `bootstrap/app.php`, serta duplikasi `APP_URL` di `.env.example`.
+
+📅 **Minggu 4 (21 Desember 2026 - 27 Desember 2026)**
+
+- **Kompatibilitas Guzzle 8 & Tipe Data** (`a979ceb`): Perbaikan pemeriksaan `instanceof ResponseException` pada `OpenAiSummarizer` untuk kompatibilitas Guzzle 8 serta penambahan PHPDoc iterable type agar seluruh file baru lulus PHPStan level 7 dengan 0 error.
+- **Pengujian Fitur Inti & Keamanan** (`ab45c36`, `be9982d`, `7e6f12a`, `eadea2a`, `3e7306e`, `ed61d62`): Penambahan `HistoryTest`, test composite keys & requeue analisis, test XLSX entitas XML/sparse columns & penyembunyian `storage_path`, sanitasi CSV & format ekspor tidak valid, test admin hapus share/update analisis/filter audit log, serta `ApiContractTest` untuk respons `405` dan root metadata.
+- **Pengujian Unit & Auth Lanjutan** (`d18323b`, `49dd176`, `962206f`, `a7c1109`, `12173b8`, `f984a09`): Penambahan `JwtServiceTest`, perluasan `SsrfGuardTest` untuk IPv6 & mapped private addresses, penambahan `OpenAiSummarizerTest`, test filter status share & absennya `token_hash`, verifikasi audit log `login.failed` & penolakan refresh akun non-aktif, serta penyelarasan fixture test (`118/118 passed`).
+
+📅 **Minggu 5 (28 Desember 2026 - 30 Desember 2026)**
+
+- **Sinkronisasi Spesifikasi OpenAPI 3** (`7c7d2fd`, `70a3705`, `301d47b`): Penyelarasan schema resource dengan implementasi aktual, dokumentasi endpoint `/`, respons `Problem405`, query parameter filter, dan skema `requestBody` pada endpoint update & admin.
+- **Laporan Audit & Dokumentasi Arsitektur** (`cd27957`, `f0e3a75`): Penyusunan laporan audit progres API lengkap di `docs/API_AUDIT.md` dan dokumentasi arsitektur serta desain keamanan sistem di `docs/ARCHITECTURE.md`.
+- **Pembaruan Dokumentasi README** (`1d0517b`, `18a8a69`, `ebfa8df`): Pembaruan ringkasan sistem, hasil audit progres API, matriks endpoint, panduan setup lokal & tabel `.env`, contoh alur `curl`, kontrol keamanan, serta linimasa mingguan dari riwayat git.
+
+---
+
 ## 5. Keamanan, Pengujian Otomatis & Standar Kualitas Kode
 
 ### Kontrol Keamanan Utama
