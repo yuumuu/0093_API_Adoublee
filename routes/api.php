@@ -45,6 +45,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
         Route::get('me', [MeController::class, 'show'])->name('me.show');
         Route::patch('me', [MeController::class, 'update'])->name('me.update');
+        Route::delete('me', [MeController::class, 'destroy'])->name('me.destroy');
+        Route::post('me/password', [MeController::class, 'updatePassword'])->name('me.password');
 
         Route::get('history', [HistoryController::class, 'index'])->name('history.index');
         Route::delete('history/{analysis}', [HistoryController::class, 'destroy'])->name('history.destroy');
