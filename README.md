@@ -144,3 +144,37 @@ curl -s -X POST http://localhost:8000/api/v1/shares \
   -H "Content-Type: application/json" \
   -d '{"report_id":1,"expires_in_days":7}'
 ```
+
+---
+
+## 5. Keamanan, Pengujian Otomatis & Standar Kualitas Kode
+
+### Kontrol Keamanan Utama
+
+- **JWT HS256 & Token Lifecycle**: penandatanganan HMAC-SHA256 constant-time (`hash_equals`), rotasi refresh token (SHA-256 hash di DB), serta blacklist `jti` di cache saat logout.
+- **SSRF Guard IPv4 & IPv6**: validasi skema `https://`, maksimal 3 redirect hop, serta pemblokiran IP privat/loopback/link-local/ULA/multicast/mapped-IPv4 melalui `inet_pton()`.
+- **Proteksi Data Internal**: `storage_path` disembunyikan dari `SourceResource`; `token_hash` dihilangkan dari `ShareResource`; plain share token hanya ditampilkan sekali saat pembuatan.
+- **Sanitasi Ekspor CSV**: mencegah formula injection pada sel CSV yang diawali `=`, `+`, `-`, `@`, tab, atau carriage return.
+- **Isolasi Tenant**: `authorizeOr404()` mengembalikan `404` untuk resource milik pengguna lain.
+- **Standarisasi RFC 7807**: seluruh error API (`401`, `403`, `404`, `405`, `409`, `422`, `429`) menggunakan format `application/problem+json`.
+
+### Menjalankan Pengujian & Quality Gates
+
+```bash
+# Test suite Pest (118 tests, 495 assertions — 100% PASS)
+php artisan test
+
+# Pemeriksaan gaya kode Laravel Pint (PASS — 0 issues)
+php vendor/bin/pint --test
+
+# Static analysis PHPStan Level 7
+# Catatan: file baru & modifikasi inti Desember = 0 errors;
+# masih terdapat backlog anotasi tipe pada file warisan (~193 temuan).
+php vendor/bin/phpstan analyse --memory-limit=1G
+```
+
+### Dokumentasi Terkait
+
+- [`openapi.yaml`](./openapi.yaml) — Spesifikasi OpenAPI 3.0.3 lengkap
+- [`docs/API_AUDIT.md`](./docs/API_AUDIT.md) — Laporan audit progres API & status temuan
+- [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) — Arsitektur sistem & desain keamanan
