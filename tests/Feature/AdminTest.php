@@ -166,3 +166,36 @@ it('allows admin to delete shares, update analyses with owner config, and filter
         ->assertJsonPath('data.0.action', 'admin.share.deleted')
         ->assertJsonPath('data.0.actor.id', $admin->id);
 });
+
+it('allows admin to monitor all users data across primary list endpoints', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $u1 = User::factory()->create();
+    $u2 = User::factory()->create();
+
+    $s1 = Source::factory()->create(['user_id' => $u1->id]);
+    $s2 = Source::factory()->create(['user_id' => $u2->id]);
+    $c1 = Config::factory()->create(['user_id' => $u1->id]);
+    $c2 = Config::factory()->create(['user_id' => $u2->id]);
+    $a1 = Analysis::factory()->create(['user_id' => $u1->id, 'source_id' => $s1->id, 'config_id' => $c1->id]);
+    $a2 = Analysis::factory()->create(['user_id' => $u2->id, 'source_id' => $s2->id, 'config_id' => $c2->id]);
+    $r1 = Report::factory()->create(['user_id' => $u1->id, 'analysis_id' => $a1->id]);
+    $r2 = Report::factory()->create(['user_id' => $u2->id, 'analysis_id' => $a2->id]);
+    Share::factory()->create(['user_id' => $u1->id, 'report_id' => $r1->id]);
+    Share::factory()->create(['user_id' => $u2->id, 'report_id' => $r2->id]);
+
+    $adminToken = jwtFor($admin);
+    foreach (['sources', 'configs', 'analyses', 'reports', 'shares', 'history'] as $endpoint) {
+        $this->withHeader('Authorization', 'Bearer '.$adminToken)
+            ->getJson("{$this->baseUrl}/{$endpoint}")
+            ->assertStatus(200)
+            ->assertJsonCount(2, 'data');
+    }
+
+    $userToken = jwtFor($u1);
+    foreach (['sources', 'configs', 'analyses', 'reports', 'shares', 'history'] as $endpoint) {
+        $this->withHeader('Authorization', 'Bearer '.$userToken)
+            ->getJson("{$this->baseUrl}/{$endpoint}")
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'data');
+    }
+});
