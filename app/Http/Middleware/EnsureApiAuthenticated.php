@@ -18,6 +18,7 @@ class EnsureApiAuthenticated
                 'Not authenticated',
                 'A valid JWT access token is required.',
                 'https://adoublee.api/problems/not-authenticated',
+                code: 'AUTH_FAILED',
             );
         }
 

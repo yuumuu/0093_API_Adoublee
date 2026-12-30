@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\EnsureApiAuthenticated;
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Support\ApiProblem;
 use App\Providers\AuthServiceProvider;
 use App\Providers\JwtServiceProvider;
@@ -24,6 +25,9 @@ return Application::configure(basePath: dirname(__DIR__))
             'jwt.auth' => EnsureApiAuthenticated::class,
             'jwt.admin' => EnsureAdmin::class,
         ]);
+        $middleware->web(append: [
+            HandleInertiaRequests::class,
+        ]);
     })
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
@@ -38,13 +42,23 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $exceptions->render(function (ValidationException $e, Request $request) {
             if ($request->is('api/*')) {
-                $firstError = collect($e->errors())->flatten()->first() ?? 'Data yang dikirim tidak valid.';
+                $errors = $e->errors();
+                $firstError = collect($errors)->flatten()->first() ?? 'Data yang dikirim tidak valid.';
+                $failed = $e->validator->failed();
+
+                $code = 'VALIDATION_FAILED';
+                if (array_key_exists('ai_consent', $errors)) {
+                    $code = 'AI_CONSENT_REQUIRED';
+                } elseif (isset($failed['file']['Max'])) {
+                    $code = 'SOURCE_LIMIT';
+                }
 
                 return ApiProblem::respond(
                     422,
                     'Unprocessable Entity',
                     $firstError,
                     'https://adoublee.api/problems/validation-error',
+                    code: $code,
                 );
             }
         });
