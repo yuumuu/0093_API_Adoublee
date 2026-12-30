@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\SourceException;
 use App\Models\Analysis;
 use App\Models\Source;
 use App\Models\User;
@@ -17,6 +18,15 @@ class SourceService
 {
     private const ALLOWED_EXTENSIONS = ['csv', 'xlsx'];
 
+    private const ALLOWED_CONTENT_TYPES = [
+        'text/csv',
+        'text/plain',
+        'application/csv',
+        'application/octet-stream',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/zip',
+    ];
+
     private Client $http;
 
     public function __construct(Client $http)
@@ -26,19 +36,31 @@ class SourceService
 
     protected function maxRows(): int
     {
-        return app()->bound('config') ? (int) config('adoublee.max_rows', 10000) : 10000;
+        return app()->bound('config') ? (int) config('adoublee.max_rows', 5000) : 5000;
     }
 
     protected function maxColumns(): int
     {
-        return app()->bound('config') ? (int) config('adoublee.max_columns', 50) : 50;
+        return app()->bound('config') ? (int) config('adoublee.max_columns', 30) : 30;
     }
 
     protected function maxSizeBytes(): int
     {
-        $kb = app()->bound('config') ? (int) config('adoublee.max_upload_size_kb', 10240) : 10240;
+        $kb = app()->bound('config') ? (int) config('adoublee.max_upload_size_kb', 5120) : 5120;
 
         return $kb * 1024;
+    }
+
+    protected function maxXlsxUncompressedBytes(): int
+    {
+        $mb = app()->bound('config') ? (int) config('adoublee.max_xlsx_uncompressed_mb', 100) : 100;
+
+        return $mb * 1024 * 1024;
+    }
+
+    protected function fetchTimeoutSeconds(): int
+    {
+        return app()->bound('config') ? (int) config('adoublee.source_fetch_timeout_seconds', 10) : 10;
     }
 
     /**
@@ -65,11 +87,12 @@ class SourceService
     {
         $extension = strtolower($file->getClientOriginalExtension());
         if (! in_array($extension, self::ALLOWED_EXTENSIONS, true)) {
-            throw new \InvalidArgumentException('Hanya berkas .csv dan .xlsx yang diperbolehkan.');
+            throw new SourceException('Format tidak didukung. Hanya berkas .csv dan .xlsx yang diperbolehkan.', 'SOURCE_UNSUPPORTED');
         }
 
         if ($file->getSize() > $this->maxSizeBytes()) {
-            throw new \InvalidArgumentException('Ukuran berkas maksimal 10 MB.');
+            $maxMb = max(1, (int) round($this->maxSizeBytes() / 1024 / 1024));
+            throw new SourceException("Ukuran berkas maksimal {$maxMb} MB.", 'SOURCE_LIMIT');
         }
 
         $originalName = $file->getClientOriginalName();
@@ -185,13 +208,13 @@ class SourceService
     {
         $rows = $this->readRows($path, $extension);
 
-        if (count($rows) === 0) {
-            throw new \RuntimeException('Berkas tidak memiliki data.');
+        if (count($rows) < 2) {
+            throw new SourceException('Berkas harus memiliki minimal satu baris header dan satu baris data.', 'VALIDATION_FAILED');
         }
 
         $columns = array_map(fn ($c) => (string) $c, $rows[0] ?? []);
         if (count($columns) > $this->maxColumns()) {
-            throw new \InvalidArgumentException('Maksimal '.$this->maxColumns().' kolom. Ditemukan '.count($columns).' kolom.');
+            throw new SourceException('Maksimal '.$this->maxColumns().' kolom. Ditemukan '.count($columns).' kolom.', 'SOURCE_LIMIT');
         }
 
         $dataRowCount = count($rows) - 1;
@@ -226,7 +249,7 @@ class SourceService
             while (($row = fgetcsv($handle)) !== false) {
                 $rows[] = array_map(fn ($c) => $c !== null ? (string) $c : '', $row);
                 if (count($rows) > $this->maxRows() + 1) {
-                    throw new \InvalidArgumentException('Maksimal '.$this->maxRows().' baris. Melebihi batas.');
+                    throw new SourceException('Maksimal '.$this->maxRows().' baris. Melebihi batas.', 'SOURCE_LIMIT');
                 }
             }
 
@@ -244,6 +267,18 @@ class SourceService
         }
 
         try {
+            $uncompressedSize = 0;
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $stat = $zip->statIndex($i);
+                if (is_array($stat)) {
+                    $uncompressedSize += (int) ($stat['size'] ?? 0);
+                    if ($uncompressedSize > $this->maxXlsxUncompressedBytes()) {
+                        $maxMb = max(1, (int) round($this->maxXlsxUncompressedBytes() / 1024 / 1024));
+                        throw new SourceException("Ukuran isi XLSX tidak terkompresi maksimal {$maxMb} MB.", 'SOURCE_LIMIT');
+                    }
+                }
+            }
+
             $sheetXml = $this->getFirstSheetXml($zip);
             $sharedStrings = $this->readSharedStrings($zip);
 
@@ -267,7 +302,7 @@ class SourceService
                     }
                     $rows[] = $row;
                     if (count($rows) > $this->maxRows() + 1) {
-                        throw new \InvalidArgumentException('Maksimal '.$this->maxRows().' baris. Melebihi batas.');
+                        throw new SourceException('Maksimal '.$this->maxRows().' baris. Melebihi batas.', 'SOURCE_LIMIT');
                     }
                 }
             }
@@ -364,16 +399,18 @@ class SourceService
     public function fetchWithSsrfGuard(string $url): string
     {
         $maxSize = $this->maxSizeBytes();
+        $maxMb = max(1, (int) round($maxSize / 1024 / 1024));
         $maxRedirects = 3;
         $currentUrl = $url;
 
         try {
             for ($hop = 0; $hop <= $maxRedirects; $hop++) {
                 $this->ensureSsrfSafe($currentUrl);
+                $this->ensureNotGoogleLoginUrl($currentUrl);
 
                 $response = $this->http->request('GET', $currentUrl, [
                     'allow_redirects' => false,
-                    'timeout' => 15,
+                    'timeout' => $this->fetchTimeoutSeconds(),
                     'on_headers' => function (ResponseInterface $response) use ($currentUrl) {
                         $this->ensureSsrfSafe($currentUrl);
                         $this->enforceContentLength($response);
@@ -383,14 +420,21 @@ class SourceService
                 $status = $response->getStatusCode();
                 if ($status >= 300 && $status < 400 && $response->hasHeader('Location')) {
                     if ($hop === $maxRedirects) {
-                        throw new \RuntimeException('Terlalu banyak redirect (maksimal 3).');
+                        throw new SourceException('Terlalu banyak redirect (maksimal 3).', 'SOURCE_NOT_PUBLIC');
                     }
 
                     $nextUrl = $response->getHeaderLine('Location');
                     $currentUrl = $this->resolveRedirectTarget($currentUrl, $nextUrl);
+                    $this->ensureNotGoogleLoginUrl($currentUrl);
 
                     continue;
                 }
+
+                if ($status === 401 || $status === 403) {
+                    throw new SourceException('Spreadsheet tidak publik. Ubah akses ke Siapa saja yang memiliki link.', 'SOURCE_NOT_PUBLIC');
+                }
+
+                $this->enforceAllowedContentType($response);
 
                 $body = $response->getBody();
                 $body->rewind();
@@ -400,17 +444,52 @@ class SourceService
                     $chunk = $body->read(8192);
                     $readSoFar += strlen($chunk);
                     if ($readSoFar > $maxSize) {
-                        throw new \RuntimeException('Ukuran respons melebihi 10 MB batas baca.');
+                        throw new SourceException("Ukuran respons melebihi {$maxMb} MB batas baca.", 'SOURCE_LIMIT');
                     }
                     $data .= $chunk;
                 }
 
+                $this->rejectHtmlBody($data);
+
                 return $data;
             }
 
-            throw new \RuntimeException('Terlalu banyak redirect (maksimal 3).');
+            throw new SourceException('Terlalu banyak redirect (maksimal 3).', 'SOURCE_NOT_PUBLIC');
         } catch (RequestException $e) {
-            throw new \RuntimeException('Gagal mengunduh tautan: '.$e->getMessage());
+            throw new SourceException('Gagal mengunduh tautan: '.$e->getMessage(), 'SOURCE_NOT_PUBLIC');
+        }
+    }
+
+    protected function ensureNotGoogleLoginUrl(string $url): void
+    {
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        if ($host === 'accounts.google.com' || str_ends_with($host, '.accounts.google.com')) {
+            throw new SourceException('Spreadsheet tidak publik. Ubah akses ke Siapa saja yang memiliki link.', 'SOURCE_NOT_PUBLIC');
+        }
+    }
+
+    protected function enforceAllowedContentType(ResponseInterface $response): void
+    {
+        $raw = trim($response->getHeaderLine('Content-Type'));
+        if ($raw === '') {
+            return;
+        }
+
+        $mime = strtolower(trim(explode(';', $raw, 2)[0]));
+        if ($mime === 'text/html' || $mime === 'application/xhtml+xml') {
+            throw new SourceException('Spreadsheet tidak publik. Ubah akses ke Siapa saja yang memiliki link.', 'SOURCE_NOT_PUBLIC');
+        }
+
+        if (! in_array($mime, self::ALLOWED_CONTENT_TYPES, true)) {
+            throw new SourceException('Format tidak didukung.', 'SOURCE_UNSUPPORTED');
+        }
+    }
+
+    protected function rejectHtmlBody(string $data): void
+    {
+        $prefix = strtolower(substr(ltrim($data), 0, 16));
+        if (str_starts_with($prefix, '<!doctype') || str_starts_with($prefix, '<html')) {
+            throw new SourceException('Spreadsheet tidak publik. Ubah akses ke Siapa saja yang memiliki link.', 'SOURCE_NOT_PUBLIC');
         }
     }
 
@@ -536,7 +615,8 @@ class SourceService
     {
         $length = $response->getHeaderLine('Content-Length');
         if ($length !== '' && (int) $length > $this->maxSizeBytes()) {
-            throw new \RuntimeException('Ukuran respons melebihi 10 MB.');
+            $maxMb = max(1, (int) round($this->maxSizeBytes() / 1024 / 1024));
+            throw new SourceException("Ukuran respons melebihi {$maxMb} MB.", 'SOURCE_LIMIT');
         }
     }
 
