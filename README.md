@@ -54,3 +54,93 @@ Detail arsitektur & keamanan tersedia di [`docs/ARCHITECTURE.md`](./docs/ARCHITE
 | **Admin** | `admin/users` (+ `toggle-active`), `admin/sources`, `admin/analyses`, `admin/reports`, `admin/shares` (+ `revoke`, `DELETE`), `GET /admin/audit-logs` | Manajemen penuh lintas pengguna & catatan audit dengan filter `action`, `actor_id`, `from`, `to` |
 
 Spesifikasi lengkap tersedia di [`openapi.yaml`](./openapi.yaml).
+
+---
+
+## 3. Setup Lokal, Konfigurasi Environment & Contoh Alur `curl`
+
+### Persyaratan
+
+- PHP >= 8.3 (ekstensi `zip`, `mbstring`, `pdo_sqlite` / `pdo_mysql`)
+- Composer
+- Node.js & npm (untuk build aset Livewire 4 / Tailwind)
+- SQLite / MySQL / PostgreSQL
+
+### Langkah Instalasi
+
+```bash
+cp .env.example .env
+composer install
+php artisan key:generate
+php artisan migrate --seed
+npm install && npm run build
+```
+
+Kredensial admin awal dibaca dari variabel environment `ADMIN_NAME`, `ADMIN_EMAIL`, dan `ADMIN_PASSWORD` di `.env` (default `.env.example`: `admin@example.com`).
+
+### Variabel Environment Penting
+
+| Variabel | Default | Keterangan |
+|---|---|---|
+| `JWT_SECRET` | `""` | Secret penandatangan token JWT HS256 |
+| `JWT_ACCESS_TTL_MINUTES` | `15` | Masa berlaku access token (menit) |
+| `JWT_REFRESH_TTL_DAYS` | `30` | Masa berlaku refresh token (hari) |
+| `AI_PROVIDER` | `openai` | `gemini`, `openai`, atau `fake` (testing) |
+| `AI_BASE_URL` | `https://api.openai.com/v1` | Endpoint OpenAI-compatible (otomatis ke Gemini bila `AI_PROVIDER=gemini`) |
+| `AI_API_KEY` | `""` | API key penyedia AI |
+| `AI_MODEL` | `gpt-4o-mini` | Model AI (otomatis `gemini-2.5-flash` bila `AI_PROVIDER=gemini`) |
+| `AI_TIMEOUT_SECONDS` | `30` | Timeout permintaan HTTP ke provider AI |
+| `AI_MAX_RETRIES` | `1` | Jumlah retry otomatis pada error jaringan / HTTP `429` / `5xx` |
+| `AI_REQUESTS_PER_USER_PER_DAY` | `20` | Kuota permintaan AI per user/hari |
+| `AI_SAMPLE_ROWS` | `20` | Maksimal baris sampel yang dikirim ke AI |
+| `MAX_UPLOAD_SIZE_KB` | `10240` | Batas unggahan berkas (10 MB) |
+| `MAX_ROWS` | `10000` | Batas maksimal baris data |
+| `MAX_COLUMNS` | `50` | Batas maksimal kolom data |
+| `MAX_SHARE_GROUPS` | `500` | Maksimal grup duplikat pada respons share publik |
+| `LOGIN_FAILURE_LIMIT` | `5` | Batas gagal login per email/IP |
+| `LOGIN_FAILURE_DECAY_MINUTES` | `15` | Jendela waktu lockout login (menit) |
+| `PUBLIC_SHARE_RATE_LIMIT` | `60` | Batas akses share publik per menit/IP |
+
+### Menjalankan Server & Queue Worker
+
+```bash
+php artisan serve
+php artisan queue:work
+```
+
+### Contoh Alur `curl`
+
+```bash
+# 1. Cek status root API v1
+curl -s http://localhost:8000/api/v1 | jq
+
+# 2. Login -> dapatkan JWT access & refresh token
+TOKEN=$(curl -s -X POST http://localhost:8000/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@example.com","password":"change_me"}' | jq -r .access_token)
+
+# 3. Unggah sumber CSV/XLSX
+curl -s -X POST http://localhost:8000/api/v1/sources \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@data.csv"
+
+# 4. Buat konfigurasi (mendukung multi kolom kunci)
+curl -s -X POST http://localhost:8000/api/v1/configs \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Cek Email & Telepon","key_columns":["email","phone"],"normalize_case":true,"normalize_trim":true}'
+
+# 5. Jalankan analisis asinkron dengan label kustom
+curl -s -X POST http://localhost:8000/api/v1/analyses \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"source_id":1,"config_id":1,"label":"Audit Q4","ai_consent":true}'
+
+# 6. Lihat laporan, ekspor CSV aman, & buat tautan share publik
+curl -s http://localhost:8000/api/v1/reports/1 -H "Authorization: Bearer $TOKEN"
+curl -s "http://localhost:8000/api/v1/reports/1/export?format=csv" -H "Authorization: Bearer $TOKEN" -o laporan.csv
+curl -s -X POST http://localhost:8000/api/v1/shares \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"report_id":1,"expires_in_days":7}'
+```
