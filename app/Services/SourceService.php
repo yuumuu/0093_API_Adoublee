@@ -620,6 +620,21 @@ class SourceService
         }
     }
 
+    public function resolveDownloadUrl(string $sourceUrl, ?string $sheetGid = null): string
+    {
+        if (! $this->isGoogleSheetsUrl($sourceUrl)) {
+            return $sourceUrl;
+        }
+
+        $parsed = $this->parseGoogleSheetsUrl($sourceUrl);
+        $exportUrl = $parsed['exportUrl'];
+        if ($parsed['gid'] === null && $sheetGid !== null && $sheetGid !== '') {
+            $exportUrl .= '&gid='.$sheetGid;
+        }
+
+        return $exportUrl;
+    }
+
     protected function isGoogleSheetsUrl(string $url): bool
     {
         return str_contains($url, 'docs.google.com/spreadsheets');
@@ -665,7 +680,7 @@ class SourceService
         return 'csv';
     }
 
-    protected function writeTempFile(string $contents): string
+    public function writeTempFile(string $contents): string
     {
         $tmpDir = storage_path('app/private/tmp');
         if (! is_dir($tmpDir)) {

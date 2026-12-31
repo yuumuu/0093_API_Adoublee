@@ -417,11 +417,11 @@ class AnalysisService
             return $service->readRows(Storage::disk('private')->path($source->storage_path), $extension);
         }
 
-        // Tautan: ambil ulang dengan aturan SSRF yang sama.
-        $contents = $service->fetchWithSsrfGuard($source->source_url);
+        // Tautan: konversi Google Sheets ke URL ekspor CSV dan simpan temp di folder writable.
+        $downloadUrl = $service->resolveDownloadUrl($source->source_url, $source->sheet_gid);
+        $contents = $service->fetchWithSsrfGuard($downloadUrl);
         $extension = $service->detectExtensionFromUrl($source->source_url, $contents);
-        $temp = tempnam(sys_get_temp_dir(), 'adoublee_analysis_');
-        file_put_contents($temp, $contents);
+        $temp = $service->writeTempFile($contents);
         try {
             return $service->readRows($temp, $extension);
         } finally {
