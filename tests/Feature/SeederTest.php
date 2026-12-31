@@ -12,7 +12,7 @@ use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Support\Facades\Storage;
 
-it('seeds demo data idempotently across repeated DatabaseSeeder runs', function () {
+it('seeds rich 45-day demo data idempotently across repeated DatabaseSeeder runs', function () {
     Storage::fake('private');
 
     $this->seed(DatabaseSeeder::class);
@@ -28,16 +28,24 @@ it('seeds demo data idempotently across repeated DatabaseSeeder runs', function 
         'audit_logs' => AuditLog::count(),
     ];
 
-    expect($countsFirstRun['users'])->toBe(4)
-        ->and($countsFirstRun['sources'])->toBe(4)
-        ->and($countsFirstRun['configs'])->toBe(4)
-        ->and($countsFirstRun['analyses'])->toBe(5)
-        ->and($countsFirstRun['reports'])->toBe(4)
-        ->and($countsFirstRun['report_groups'])->toBe(7)
-        ->and($countsFirstRun['shares'])->toBe(3)
-        ->and($countsFirstRun['audit_logs'])->toBe(5);
+    expect($countsFirstRun['users'])->toBe(8)
+        ->and($countsFirstRun['sources'])->toBe(16)
+        ->and($countsFirstRun['configs'])->toBe(10)
+        ->and($countsFirstRun['analyses'])->toBe(36)
+        ->and($countsFirstRun['reports'])->toBe(29)
+        ->and($countsFirstRun['report_groups'])->toBe(85)
+        ->and($countsFirstRun['shares'])->toBe(10)
+        ->and($countsFirstRun['audit_logs'])->toBe(28);
 
-    // Run a second time to verify idempotency
+    // Ensure all 7 recent days have analyses for daily chart & sparklines
+    $recentDays = Analysis::where('created_at', '>=', now()->subDays(6)->startOfDay())
+        ->get(['created_at'])
+        ->map(fn ($a) => $a->created_at?->format('Y-m-d'))
+        ->unique();
+
+    expect($recentDays->count())->toBe(7);
+
+    // Run a second time to verify strict idempotency
     $this->seed(DatabaseSeeder::class);
 
     expect(User::count())->toBe($countsFirstRun['users'])
@@ -80,7 +88,7 @@ it('allows demo accounts to authenticate and guests to access demo public share 
     $this->getJson("/api/v1/public/shares/{$token}")
         ->assertStatus(200)
         ->assertJsonPath('ai_generated', true)
-        ->assertJsonPath('duplicate_group_count', 3);
+        ->assertJsonPath('duplicate_group_count', 6);
 
     $this->getJson("/api/v1/public/shares/{$token}/groups?per_page=2")
         ->assertStatus(200)
