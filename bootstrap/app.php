@@ -21,6 +21,7 @@ return Application::configure(basePath: dirname(__DIR__))
         JwtServiceProvider::class,
     ])
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->trustProxies(at: '*');
         $middleware->alias([
             'jwt.auth' => EnsureApiAuthenticated::class,
             'jwt.admin' => EnsureAdmin::class,
