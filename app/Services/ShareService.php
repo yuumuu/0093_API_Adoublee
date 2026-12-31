@@ -118,6 +118,8 @@ class ShareService
                 'key_value' => $g->key_value,
                 'row_numbers' => $g->row_numbers,
                 'row_count' => $g->row_count,
+                'match_type' => $g->match_type ?? 'exact',
+                'reason' => $g->reason,
             ])->values(),
             'notes' => $report->notes,
         ];

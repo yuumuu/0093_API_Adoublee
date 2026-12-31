@@ -15,6 +15,7 @@ class UpdateAnalysisRequest extends FormRequest
     {
         return [
             'label' => ['sometimes', 'required', 'string', 'max:255'],
+            'context' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'config_id' => ['sometimes', 'required', 'exists:configs,id'],
             'ai_consent' => ['sometimes', 'boolean'],
         ];

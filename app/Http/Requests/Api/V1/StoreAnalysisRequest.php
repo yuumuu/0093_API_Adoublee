@@ -17,6 +17,7 @@ class StoreAnalysisRequest extends FormRequest
             'source_id' => ['required', 'exists:sources,id'],
             'config_id' => ['required', 'exists:configs,id'],
             'label' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'context' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'ai_consent' => ['required', 'accepted'],
         ];
     }

@@ -16,6 +16,7 @@ class AnalysisResource extends JsonResource
             'source_id' => $this->source_id,
             'config_id' => $this->config_id,
             'label' => $this->label,
+            'context' => $this->context,
             'status' => $this->status,
             'ai_status' => $this->ai_status ?? 'pending',
             'ai_error' => $this->ai_error,

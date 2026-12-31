@@ -328,3 +328,159 @@ it('retries AI summary only without asking for ai_consent when ai_status is fail
 
     Queue::assertPushed(SummarizeReport::class, 1);
 });
+
+it('stores optional analysis context and returns it in resource', function () {
+    Queue::fake();
+
+    $user = User::factory()->create();
+    $source = Source::factory()->create(['user_id' => $user->id]);
+    $config = Config::factory()->create(['user_id' => $user->id]);
+    $token = jwtFor($user);
+
+    $response = $this->withHeader('Authorization', 'Bearer '.$token)
+        ->postJson("{$this->baseUrl}/analyses", [
+            'source_id' => $source->id,
+            'config_id' => $config->id,
+            'context' => 'Cari ide proyek mahasiswa yang topiknya mirip.',
+            'ai_consent' => true,
+        ]);
+
+    $response->assertStatus(202)
+        ->assertJsonPath('context', 'Cari ide proyek mahasiswa yang topiknya mirip.');
+
+    $analysisId = $response->json('id');
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->getJson("{$this->baseUrl}/analyses/{$analysisId}")
+        ->assertStatus(200)
+        ->assertJsonPath('data.context', 'Cari ide proyek mahasiswa yang topiknya mirip.');
+});
+
+it('detects near-duplicate candidates and persists AI-verified similar groups while ignoring hallucinated row numbers', function () {
+    $fake = new FakeAiSummarizer;
+    $fake->result = [
+        'summary' => 'Ditemukan 1 duplikat persis dan 1 kelompok mirip.',
+        'verified_groups' => [
+            [
+                'label' => 'Aplikasi Penitipan & Grooming Kucing',
+                'row_numbers' => [3, 4, 999],
+                'reason' => 'Kedua proyek sama-sama mengelola penitipan dan grooming kucing.',
+            ],
+        ],
+        'model' => 'fake-hybrid-model',
+        'error' => null,
+    ];
+    app()->instance(AiSummarizer::class, $fake);
+
+    $user = User::factory()->create();
+    $csv = implode("\n", [
+        'judul,deskripsi',
+        'UMYFind,Pelaporan barang hilang kampus',
+        'UMYFind,Pelaporan barang hilang kampus',
+        'Pawcare,Aplikasi penitipan grooming kucing peliharaan',
+        'MeowCare,Aplikasi penitipan grooming kucing rumahan',
+        'TaniCatat,Pencatatan panen jagung petani desa',
+    ])."\n";
+    Storage::disk('private')->put('sources/hybrid.csv', $csv);
+
+    $source = Source::factory()->create([
+        'user_id' => $user->id,
+        'type' => 'file',
+        'storage_path' => 'sources/hybrid.csv',
+        'columns' => ['judul', 'deskripsi'],
+        'row_count' => 5,
+    ]);
+
+    $config = Config::factory()->create([
+        'user_id' => $user->id,
+        'key_columns' => ['judul', 'deskripsi'],
+        'normalize_case' => true,
+        'normalize_trim' => true,
+    ]);
+
+    $analysis = Analysis::factory()->create([
+        'user_id' => $user->id,
+        'source_id' => $source->id,
+        'config_id' => $config->id,
+        'context' => 'Cek ide proyek yang mirip',
+        'status' => 'queued',
+    ]);
+
+    app(AnalysisService::class)->process($analysis);
+
+    $report = Report::where('analysis_id', $analysis->id)->firstOrFail();
+    expect($report->duplicate_group_count)->toBe(2)
+        ->and($report->affected_row_count)->toBe(4);
+
+    $groups = $report->groups()->orderBy('id')->get();
+    expect($groups)->toHaveCount(2);
+    expect($groups[0]->match_type)->toBe('exact')
+        ->and($groups[0]->row_numbers)->toBe([1, 2]);
+    expect($groups[1]->match_type)->toBe('ai_similar')
+        ->and($groups[1]->row_numbers)->toBe([3, 4])
+        ->and($groups[1]->reason)->toContain('grooming kucing');
+
+    $this->withHeader('Authorization', 'Bearer '.jwtFor($user))
+        ->getJson("{$this->baseUrl}/reports/{$report->id}/groups")
+        ->assertStatus(200)
+        ->assertJsonPath('data.0.match_type', 'exact')
+        ->assertJsonPath('data.1.match_type', 'ai_similar')
+        ->assertJsonPath('data.1.row_numbers', [3, 4])
+        ->assertJsonPath('data.1.reason', 'Kedua proyek sama-sama mengelola penitipan dan grooming kucing.');
+});
+
+it('replaces previous ai_similar groups idempotently on retry', function () {
+    $fake = new FakeAiSummarizer;
+    $fake->result = [
+        'summary' => 'Ringkasan percobaan.',
+        'verified_groups' => [
+            [
+                'label' => 'Aplikasi Penitipan & Grooming Kucing',
+                'row_numbers' => [1, 2],
+                'reason' => 'Sama-sama penitipan dan grooming kucing.',
+            ],
+        ],
+        'model' => 'fake-hybrid-model',
+        'error' => null,
+    ];
+    app()->instance(AiSummarizer::class, $fake);
+
+    $user = User::factory()->create();
+    $csv = implode("\n", [
+        'judul,deskripsi',
+        'Pawcare,Aplikasi penitipan grooming kucing peliharaan',
+        'MeowCare,Aplikasi penitipan grooming kucing rumahan',
+        'TaniCatat,Pencatatan panen jagung petani desa',
+    ])."\n";
+    Storage::disk('private')->put('sources/hybrid_retry.csv', $csv);
+
+    $source = Source::factory()->create([
+        'user_id' => $user->id,
+        'type' => 'file',
+        'storage_path' => 'sources/hybrid_retry.csv',
+        'columns' => ['judul', 'deskripsi'],
+        'row_count' => 3,
+    ]);
+
+    $config = Config::factory()->create([
+        'user_id' => $user->id,
+        'key_columns' => ['judul', 'deskripsi'],
+        'normalize_case' => true,
+        'normalize_trim' => true,
+    ]);
+
+    $analysis = Analysis::factory()->create([
+        'user_id' => $user->id,
+        'source_id' => $source->id,
+        'config_id' => $config->id,
+        'status' => 'queued',
+    ]);
+
+    $service = app(AnalysisService::class);
+    $service->process($analysis);
+    $service->summarizeReport($analysis->fresh());
+
+    $report = Report::where('analysis_id', $analysis->id)->firstOrFail();
+    expect($report->groups()->where('match_type', 'ai_similar')->count())->toBe(1)
+        ->and($report->duplicate_group_count)->toBe(1)
+        ->and($report->affected_row_count)->toBe(2);
+});

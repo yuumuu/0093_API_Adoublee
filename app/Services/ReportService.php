@@ -67,10 +67,16 @@ class ReportService
 
         $groups = $report->groups()->orderBy('id')->get();
 
-        $csv = "key_value,row_count,row_numbers\n";
+        $csv = "key_value,match_type,row_count,row_numbers,reason\n";
         foreach ($groups as $group) {
             $safeKey = $this->escapeCsvCell((string) $group->key_value);
-            $csv .= '"'.str_replace('"', '""', $safeKey).'",'.$group->row_count.',"'.implode(' ', $group->row_numbers).'"'."\n";
+            $matchType = $group->match_type ?? 'exact';
+            $safeReason = $this->escapeCsvCell((string) ($group->reason ?? ''));
+            $csv .= '"'.str_replace('"', '""', $safeKey).'",'
+                .'"'.str_replace('"', '""', $matchType).'",'
+                .$group->row_count.','
+                .'"'.implode(' ', $group->row_numbers).'",'
+                .'"'.str_replace('"', '""', $safeReason).'"'."\n";
         }
 
         return $csv;

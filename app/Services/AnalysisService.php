@@ -61,6 +61,7 @@ class AnalysisService
             'source_id' => $source->id,
             'config_id' => $config->id,
             'label' => $label,
+            'context' => isset($data['context']) ? (trim((string) $data['context']) ?: null) : null,
             'status' => 'queued',
             'ai_status' => 'pending',
             'ai_error' => null,
@@ -94,6 +95,9 @@ class AnalysisService
         $payload = [];
         if (isset($data['label'])) {
             $payload['label'] = $data['label'];
+        }
+        if (array_key_exists('context', $data)) {
+            $payload['context'] = trim((string) $data['context']) ?: null;
         }
 
         $configChanged = false;
@@ -303,6 +307,8 @@ class AnalysisService
                     'key_value' => $group['key_value'],
                     'row_numbers' => $group['row_numbers'],
                     'row_count' => $group['row_count'],
+                    'match_type' => 'exact',
+                    'reason' => null,
                 ]);
             }
         });
@@ -367,12 +373,55 @@ class AnalysisService
         }
 
         $maxSamples = (int) config('adoublee.ai_sample_rows', 20);
-        $samples = $this->buildDuplicateSamples($rows, $report, $maxSamples);
-        $topDuplicateGroups = $report->groups()
+        $exactGroups = $report->groups()
+            ->where('match_type', 'exact')
             ->orderByDesc('row_count')
             ->orderBy('id')
-            ->limit(10)
-            ->get()
+            ->get();
+
+        $exactRowPairs = [];
+        $exactRowSets = [];
+        $exactAffectedRows = [];
+        foreach ($exactGroups as $group) {
+            $nums = array_values(array_unique(array_map('intval', $group->row_numbers ?? [])));
+            sort($nums);
+            if (! empty($nums)) {
+                $exactRowSets[implode(',', $nums)] = true;
+            }
+            foreach ($nums as $rNum) {
+                $exactAffectedRows[$rNum] = true;
+            }
+            $countNums = count($nums);
+            for ($i = 0; $i < $countNums; $i++) {
+                for ($j = $i + 1; $j < $countNums; $j++) {
+                    $exactRowPairs[$nums[$i].':'.$nums[$j]] = true;
+                }
+            }
+        }
+
+        $nearCandidates = $this->findNearDuplicateCandidates(
+            $rows,
+            $config->key_columns ?? [],
+            $exactRowPairs,
+            $maxSamples,
+        );
+
+        $samples = $this->buildDuplicateSamples(
+            $rows,
+            $report,
+            $maxSamples,
+            $nearCandidates['candidate_row_numbers'],
+        );
+
+        $allowedCandidateRows = [];
+        foreach ($nearCandidates['candidate_row_numbers'] as $candRowNum) {
+            if (array_key_exists($candRowNum, $samples)) {
+                $allowedCandidateRows[$candRowNum] = true;
+            }
+        }
+
+        $topDuplicateGroups = $exactGroups
+            ->take(10)
             ->map(function (ReportGroup $group) {
                 $keyValue = (string) $group->key_value;
                 if (mb_strlen($keyValue) > 140) {
@@ -390,9 +439,11 @@ class AnalysisService
 
         $stats = [
             'total_rows' => max(0, count($rows) - 1),
-            'duplicate_group_count' => $report->duplicate_group_count,
-            'affected_row_count' => $report->affected_row_count,
+            'duplicate_group_count' => $exactGroups->count(),
+            'affected_row_count' => count($exactAffectedRows),
             'top_duplicate_groups' => $topDuplicateGroups,
+            'analysis_context' => $analysis->context,
+            'near_duplicate_candidates' => $nearCandidates['clusters'],
         ];
 
         $aiResult = $this->summarizeWithAi($stats, [
@@ -412,10 +463,77 @@ class AnalysisService
             return;
         }
 
-        $report->update([
-            'summary' => $aiResult['summary'] ?? null,
-            'ai_model' => $aiResult['model'] ?? null,
-        ]);
+        $verifiedGroups = is_array($aiResult['verified_groups'] ?? null) ? $aiResult['verified_groups'] : [];
+
+        DB::transaction(function () use ($report, $aiResult, $verifiedGroups, $allowedCandidateRows, $exactRowSets) {
+            $report->groups()->where('match_type', 'ai_similar')->delete();
+
+            $seenSets = $exactRowSets;
+            foreach ($verifiedGroups as $group) {
+                if (! is_array($group)) {
+                    continue;
+                }
+
+                $rawRows = $group['row_numbers'] ?? [];
+                if (! is_array($rawRows)) {
+                    continue;
+                }
+
+                $validRows = [];
+                foreach ($rawRows as $rowNum) {
+                    $intRow = (int) $rowNum;
+                    if ($intRow > 0 && isset($allowedCandidateRows[$intRow])) {
+                        $validRows[$intRow] = $intRow;
+                    }
+                }
+
+                $rowNumbers = array_values($validRows);
+                sort($rowNumbers);
+                if (count($rowNumbers) < 2) {
+                    continue;
+                }
+
+                $setKey = implode(',', $rowNumbers);
+                if (isset($seenSets[$setKey])) {
+                    continue;
+                }
+                $seenSets[$setKey] = true;
+
+                $label = trim((string) ($group['label'] ?? ''));
+                if ($label === '') {
+                    $label = 'Kelompok Mirip (Baris '.implode(', ', $rowNumbers).')';
+                } elseif (mb_strlen($label) > 255) {
+                    $label = mb_substr($label, 0, 252).'...';
+                }
+
+                $reasonRaw = trim((string) ($group['reason'] ?? ''));
+                $reason = $reasonRaw === '' ? null : (mb_strlen($reasonRaw) > 500 ? mb_substr($reasonRaw, 0, 497).'...' : $reasonRaw);
+
+                ReportGroup::create([
+                    'report_id' => $report->id,
+                    'key_value' => $label,
+                    'row_numbers' => $rowNumbers,
+                    'row_count' => count($rowNumbers),
+                    'match_type' => 'ai_similar',
+                    'reason' => $reason,
+                ]);
+            }
+
+            $allGroups = $report->groups()->get();
+            $uniqueAffectedRows = [];
+            foreach ($allGroups as $grp) {
+                foreach (($grp->row_numbers ?? []) as $rowNum) {
+                    $uniqueAffectedRows[(int) $rowNum] = true;
+                }
+            }
+
+            $report->update([
+                'summary' => $aiResult['summary'] ?? null,
+                'ai_model' => $aiResult['model'] ?? null,
+                'duplicate_group_count' => $allGroups->count(),
+                'affected_row_count' => count($uniqueAffectedRows),
+            ]);
+        });
 
         $analysis->update([
             'ai_status' => 'ok',
@@ -426,41 +544,338 @@ class AnalysisService
     }
 
     /**
-     * Kumpulkan sampel baris untuk AI (maks. $maxSamples). Jika ada duplikat,
-     * prioritaskan header + baris-baris yang benar-benar terdeteksi duplikat.
+     * Deteksi kandidat baris yang mirip secara tekstual (non-exact) menggunakan
+     * inverted-index TF-IDF cosine similarity dan fallback string pendek.
      *
      * @param  array<int, array<int, string>>  $rows
-     * @return array<int, array<int, string>>
+     * @param  array<int, string>  $keyColumns
+     * @param  array<string, bool>  $exactRowPairs
+     * @return array{clusters: array<int, array{row_numbers: array<int, int>, score: float, shared_terms: array<int, string>}>, candidate_row_numbers: array<int, int>}
      */
-    protected function buildDuplicateSamples(array $rows, Report $report, int $maxSamples): array
-    {
-        if (empty($rows) || $maxSamples <= 0) {
-            return [];
+    protected function findNearDuplicateCandidates(
+        array $rows,
+        array $keyColumns,
+        array $exactRowPairs,
+        int $maxCandidateRows = 20,
+    ): array {
+        if (empty($keyColumns) || count($rows) < 3 || $maxCandidateRows < 2) {
+            return ['clusters' => [], 'candidate_row_numbers' => []];
         }
 
-        if ($report->duplicate_group_count <= 0) {
-            return array_slice($rows, 0, $maxSamples);
+        $header = $rows[0];
+        $dataRows = array_slice($rows, 1);
+        $keyIndexes = [];
+        foreach ($keyColumns as $keyColumn) {
+            $index = array_search($keyColumn, $header, true);
+            if ($index !== false) {
+                $keyIndexes[] = $index;
+            }
         }
 
-        $samples = [$rows[0]]; // header
-        $seen = [];
-        $groups = $report->groups()->orderByDesc('row_count')->orderBy('id')->get();
+        if (empty($keyIndexes)) {
+            return ['clusters' => [], 'candidate_row_numbers' => []];
+        }
 
-        foreach ($groups as $group) {
-            foreach (($group->row_numbers ?? []) as $rowNum) {
-                $idx = (int) $rowNum; // row_numbers adalah 1-based data row (header di index 0)
-                if (isset($seen[$idx]) || ! isset($rows[$idx])) {
+        $stopwords = array_flip([
+            'dan', 'yang', 'di', 'ke', 'dari', 'untuk', 'dengan', 'pada', 'dalam', 'ini', 'itu',
+            'atau', 'sebagai', 'agar', 'bisa', 'dapat', 'secara', 'juga', 'adalah', 'akan', 'serta',
+            'oleh', 'bagi', 'para', 'lebih', 'the', 'and', 'for', 'with', 'from', 'that', 'this',
+        ]);
+
+        $totalDocs = count($dataRows);
+        $normalizedTexts = [];
+        $docs = [];
+        $df = [];
+
+        foreach ($dataRows as $offset => $dataRow) {
+            $rowNum = $offset + 1;
+            $parts = [];
+            foreach ($keyIndexes as $idx) {
+                $val = trim((string) ($dataRow[$idx] ?? ''));
+                if ($val !== '') {
+                    $parts[] = $val;
+                }
+            }
+            $joined = mb_strtolower(trim(implode(' ', $parts)));
+            $normalizedTexts[$rowNum] = $joined;
+
+            if ($joined === '') {
+                $docs[$rowNum] = [];
+
+                continue;
+            }
+
+            $cleaned = preg_replace('/[^\p{L}\p{N}\s]/u', ' ', $joined) ?? '';
+            $words = preg_split('/\s+/u', trim($cleaned), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $tf = [];
+            foreach ($words as $word) {
+                if (mb_strlen($word) < 3 || isset($stopwords[$word])) {
                     continue;
                 }
-                $seen[$idx] = true;
-                $samples[] = $rows[$idx];
-                if (count($samples) >= $maxSamples) {
-                    return $samples;
+                $tf[$word] = ($tf[$word] ?? 0) + 1;
+            }
+
+            $docs[$rowNum] = $tf;
+            foreach (array_keys($tf) as $word) {
+                $df[$word] = ($df[$word] ?? 0) + 1;
+            }
+        }
+
+        if ($totalDocs >= 5) {
+            $maxDf = max(2, (int) floor($totalDocs * 0.40));
+        } elseif ($totalDocs >= 3) {
+            $maxDf = $totalDocs - 1;
+        } else {
+            $maxDf = $totalDocs;
+        }
+
+        $vecs = [];
+        $norms = [];
+        $postings = [];
+
+        foreach ($docs as $rowNum => $tf) {
+            $vec = [];
+            $sumSq = 0.0;
+            foreach ($tf as $word => $count) {
+                $docFreq = $df[$word] ?? 0;
+                if ($docFreq < 2 || $docFreq > $maxDf) {
+                    continue;
+                }
+                $weight = (1.0 + log($count)) * log(($totalDocs + 1.0) / ($docFreq + 1.0));
+                $vec[$word] = $weight;
+                $sumSq += $weight * $weight;
+                $postings[$word][] = $rowNum;
+            }
+            $vecs[$rowNum] = $vec;
+            $norms[$rowNum] = sqrt($sumSq);
+        }
+
+        $dotProducts = [];
+        $sharedTerms = [];
+
+        foreach ($postings as $word => $rowNums) {
+            $postingCount = count($rowNums);
+            if ($postingCount < 2 || $postingCount > 60) {
+                continue;
+            }
+
+            for ($i = 0; $i < $postingCount; $i++) {
+                $rowA = $rowNums[$i];
+                $weightA = $vecs[$rowA][$word] ?? 0.0;
+                if ($weightA <= 0.0) {
+                    continue;
+                }
+                for ($j = $i + 1; $j < $postingCount; $j++) {
+                    $rowB = $rowNums[$j];
+                    $pairKey = $rowA < $rowB ? $rowA.':'.$rowB : $rowB.':'.$rowA;
+                    if (isset($exactRowPairs[$pairKey])) {
+                        continue;
+                    }
+                    $weightB = $vecs[$rowB][$word] ?? 0.0;
+                    if ($weightB <= 0.0) {
+                        continue;
+                    }
+                    $dotProducts[$pairKey] = ($dotProducts[$pairKey] ?? 0.0) + ($weightA * $weightB);
+                    $sharedTerms[$pairKey][] = $word;
                 }
             }
         }
 
-        return count($samples) > 1 ? $samples : array_slice($rows, 0, $maxSamples);
+        $pairs = [];
+        $scoredPairs = [];
+
+        foreach ($dotProducts as $pairKey => $dot) {
+            $terms = $sharedTerms[$pairKey] ?? [];
+            if (count($terms) < 2) {
+                continue;
+            }
+            [$rowAStr, $rowBStr] = explode(':', $pairKey);
+            $rowA = (int) $rowAStr;
+            $rowB = (int) $rowBStr;
+            $denom = ($norms[$rowA] ?? 0.0) * ($norms[$rowB] ?? 0.0);
+            if ($denom <= 0.0) {
+                continue;
+            }
+            $similarity = $dot / $denom;
+            if ($similarity >= 0.25) {
+                $pairs[] = [
+                    'a' => $rowA,
+                    'b' => $rowB,
+                    'score' => round($similarity, 3),
+                    'shared' => array_slice($terms, 0, 6),
+                ];
+                $scoredPairs[$pairKey] = true;
+            }
+        }
+
+        // Fallback kemiripan string pendek (typo / variasi judul singkat).
+        if ($totalDocs <= 400) {
+            $shortRows = [];
+            foreach ($normalizedTexts as $rowNum => $text) {
+                $len = mb_strlen($text);
+                if ($len >= 5 && $len <= 60 && ! str_contains($text, '@')) {
+                    $shortRows[$rowNum] = $text;
+                }
+            }
+
+            $shortKeys = array_keys($shortRows);
+            $shortCount = count($shortKeys);
+            for ($i = 0; $i < $shortCount; $i++) {
+                $rowA = $shortKeys[$i];
+                $textA = $shortRows[$rowA];
+                for ($j = $i + 1; $j < $shortCount; $j++) {
+                    $rowB = $shortKeys[$j];
+                    $pairKey = $rowA < $rowB ? $rowA.':'.$rowB : $rowB.':'.$rowA;
+                    if (isset($exactRowPairs[$pairKey]) || isset($scoredPairs[$pairKey])) {
+                        continue;
+                    }
+                    $textB = $shortRows[$rowB];
+                    $pct = 0.0;
+                    similar_text($textA, $textB, $pct);
+                    if ($pct >= 72.0) {
+                        $pairs[] = [
+                            'a' => $rowA,
+                            'b' => $rowB,
+                            'score' => round($pct / 100.0, 3),
+                            'shared' => ['kemiripan-teks'],
+                        ];
+                        $scoredPairs[$pairKey] = true;
+                    }
+                }
+            }
+        }
+
+        if (empty($pairs)) {
+            return ['clusters' => [], 'candidate_row_numbers' => []];
+        }
+
+        usort($pairs, fn (array $x, array $y) => $y['score'] <=> $x['score']);
+
+        $clusters = [];
+        $assignedCluster = [];
+        $uniqueRows = [];
+
+        foreach ($pairs as $pair) {
+            $rowA = $pair['a'];
+            $rowB = $pair['b'];
+            $clusterA = $assignedCluster[$rowA] ?? null;
+            $clusterB = $assignedCluster[$rowB] ?? null;
+
+            $newRowsCount = (isset($uniqueRows[$rowA]) ? 0 : 1) + (isset($uniqueRows[$rowB]) ? 0 : 1);
+            if (count($uniqueRows) + $newRowsCount > $maxCandidateRows) {
+                continue;
+            }
+
+            if ($clusterA === null && $clusterB === null) {
+                if (count($clusters) >= 10) {
+                    continue;
+                }
+                $clusterIdx = count($clusters);
+                $clusters[] = [
+                    'row_numbers' => [$rowA, $rowB],
+                    'score' => $pair['score'],
+                    'shared_terms' => $pair['shared'],
+                ];
+                $assignedCluster[$rowA] = $clusterIdx;
+                $assignedCluster[$rowB] = $clusterIdx;
+                $uniqueRows[$rowA] = true;
+                $uniqueRows[$rowB] = true;
+            } elseif ($clusterA !== null && $clusterB === null) {
+                if (count($clusters[$clusterA]['row_numbers']) >= 5) {
+                    continue;
+                }
+                $clusters[$clusterA]['row_numbers'][] = $rowB;
+                $assignedCluster[$rowB] = $clusterA;
+                $uniqueRows[$rowB] = true;
+            } elseif ($clusterA === null && $clusterB !== null) {
+                if (count($clusters[$clusterB]['row_numbers']) >= 5) {
+                    continue;
+                }
+                $clusters[$clusterB]['row_numbers'][] = $rowA;
+                $assignedCluster[$rowA] = $clusterB;
+                $uniqueRows[$rowA] = true;
+            }
+        }
+
+        foreach ($clusters as &$cluster) {
+            sort($cluster['row_numbers']);
+        }
+        unset($cluster);
+
+        $candidateRowNumbers = array_keys($uniqueRows);
+        sort($candidateRowNumbers);
+
+        return [
+            'clusters' => $clusters,
+            'candidate_row_numbers' => $candidateRowNumbers,
+        ];
+    }
+
+    /**
+     * Kumpulkan sampel baris untuk AI (maks. $maxSamples baris data, belum termasuk header).
+     * Key array dipertahankan sebagai nomor baris asli (0 = header, 1..N = baris data).
+     *
+     * @param  array<int, array<int, string>>  $rows
+     * @param  array<int, int>  $candidateRowNumbers
+     * @return array<int, array<int, string>>
+     */
+    protected function buildDuplicateSamples(
+        array $rows,
+        Report $report,
+        int $maxSamples,
+        array $candidateRowNumbers = [],
+    ): array {
+        if (empty($rows) || $maxSamples <= 0) {
+            return [];
+        }
+
+        $samples = [0 => $rows[0]];
+        $selectedCount = 0;
+
+        $exactGroups = $report->groups()
+            ->where('match_type', 'exact')
+            ->orderByDesc('row_count')
+            ->orderBy('id')
+            ->get();
+
+        $exactBudget = empty($candidateRowNumbers)
+            ? $maxSamples
+            : max(4, (int) floor($maxSamples / 2));
+
+        foreach ($exactGroups as $group) {
+            foreach (($group->row_numbers ?? []) as $rowNum) {
+                $idx = (int) $rowNum;
+                if ($idx <= 0 || isset($samples[$idx]) || ! isset($rows[$idx])) {
+                    continue;
+                }
+                $samples[$idx] = $rows[$idx];
+                $selectedCount++;
+                if ($selectedCount >= $exactBudget || $selectedCount >= $maxSamples) {
+                    break 2;
+                }
+            }
+        }
+
+        foreach ($candidateRowNumbers as $rowNum) {
+            $idx = (int) $rowNum;
+            if ($idx <= 0 || isset($samples[$idx]) || ! isset($rows[$idx])) {
+                continue;
+            }
+            $samples[$idx] = $rows[$idx];
+            $selectedCount++;
+            if ($selectedCount >= $maxSamples) {
+                break;
+            }
+        }
+
+        if ($selectedCount === 0) {
+            $limit = min($maxSamples, count($rows) - 1);
+            for ($idx = 1; $idx <= $limit; $idx++) {
+                $samples[$idx] = $rows[$idx];
+            }
+        }
+
+        return $samples;
     }
 
     protected function readRows(Source $source): array

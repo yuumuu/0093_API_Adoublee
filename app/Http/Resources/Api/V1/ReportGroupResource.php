@@ -16,6 +16,8 @@ class ReportGroupResource extends JsonResource
             'key_value' => $this->key_value,
             'row_numbers' => $this->row_numbers,
             'row_count' => $this->row_count,
+            'match_type' => $this->match_type ?? 'exact',
+            'reason' => $this->reason,
         ];
     }
 }
