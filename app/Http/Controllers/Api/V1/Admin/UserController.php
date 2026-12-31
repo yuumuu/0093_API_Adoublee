@@ -52,7 +52,7 @@ class UserController extends BaseController
     public function destroy(User $user, UserService $userService, AuditService $auditService, Request $request)
     {
         if ($this->authUser()->id === $user->id) {
-            return ApiProblem::respond(409, 'Conflict', 'Tidak dapat menghapus akun sendiri.');
+            return ApiProblem::respond(409, 'Conflict', 'Tidak dapat menghapus akun sendiri.', code: 'CONFLICT');
         }
 
         $userService->destroy($user);
@@ -65,7 +65,7 @@ class UserController extends BaseController
     public function toggleActive(Request $request, User $user, UserService $userService, AuditService $auditService)
     {
         if ($this->authUser()->id === $user->id) {
-            return ApiProblem::respond(409, 'Conflict', 'Tidak dapat mengubah status akun sendiri.');
+            return ApiProblem::respond(409, 'Conflict', 'Tidak dapat mengubah status akun sendiri.', code: 'CONFLICT');
         }
 
         $user = $userService->toggleActive($user);

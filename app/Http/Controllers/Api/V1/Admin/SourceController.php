@@ -60,7 +60,7 @@ class SourceController extends BaseController
         try {
             $sourceService->destroy($source);
         } catch (\RuntimeException $e) {
-            return ApiProblem::respond(409, 'Conflict', $e->getMessage());
+            return ApiProblem::respond(409, 'Conflict', $e->getMessage(), code: 'CONFLICT');
         }
 
         $auditService->write($this->authUser(), 'admin.source.deleted', Source::class, $source->id, $request);

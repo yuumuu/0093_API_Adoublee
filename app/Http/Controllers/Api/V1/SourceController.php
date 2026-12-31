@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Exceptions\SourceException;
 use App\Http\Requests\Api\V1\StoreSourceRequest;
 use App\Http\Requests\Api\V1\UpdateSourceRequest;
 use App\Http\Resources\Api\V1\SourceResource;
@@ -44,12 +45,21 @@ class SourceController extends BaseController
 
         try {
             $source = $sourceService->store($this->authUser(), $request->validated(), $file);
+        } catch (SourceException $e) {
+            return ApiProblem::respond(
+                422,
+                'Unprocessable Entity',
+                $e->getMessage(),
+                'https://adoublee.api/problems/validation-error',
+                code: $e->errorCode,
+            );
         } catch (\InvalidArgumentException|\RuntimeException $e) {
             return ApiProblem::respond(
                 422,
                 'Unprocessable Entity',
                 $e->getMessage(),
                 'https://adoublee.api/problems/validation-error',
+                code: 'VALIDATION_FAILED',
             );
         }
 
@@ -85,7 +95,7 @@ class SourceController extends BaseController
         try {
             $sourceService->destroy($source);
         } catch (\RuntimeException $e) {
-            return ApiProblem::respond(409, 'Conflict', $e->getMessage());
+            return ApiProblem::respond(409, 'Conflict', $e->getMessage(), code: 'CONFLICT');
         }
 
         $auditService->write($this->authUser(), 'source.deleted', Source::class, $source->id, $request);

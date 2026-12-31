@@ -41,6 +41,7 @@ class AuthService
                     429,
                     'Too many requests',
                     'Terlalu banyak percobaan login gagal. Coba lagi nanti.',
+                    code: 'AUTH_FAILED',
                 )
             );
         }
@@ -70,6 +71,7 @@ class AuthService
                     401,
                     'Not authenticated',
                     'Email atau password salah.',
+                    code: 'AUTH_FAILED',
                 )
             );
         }
@@ -90,6 +92,7 @@ class AuthService
                     401,
                     'Not authenticated',
                     'Refresh token tidak valid atau telah dicabut.',
+                    code: 'AUTH_FAILED',
                 )
             );
         }
@@ -101,6 +104,7 @@ class AuthService
                     401,
                     'Not authenticated',
                     'Aktivasi akun tidak aktif.',
+                    code: 'AUTH_FAILED',
                 )
             );
         }

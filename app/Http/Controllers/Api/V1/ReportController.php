@@ -72,7 +72,7 @@ class ReportController extends BaseController
         try {
             $csv = $reportService->export($report, $format);
         } catch (\InvalidArgumentException $e) {
-            return ApiProblem::respond(422, 'Unprocessable', $e->getMessage());
+            return ApiProblem::respond(422, 'Unprocessable', $e->getMessage(), code: 'SOURCE_UNSUPPORTED');
         }
 
         $fileName = 'laporan_'.$report->id.'.csv';
