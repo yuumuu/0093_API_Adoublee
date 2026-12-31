@@ -97,13 +97,17 @@ Default koneksi database pada `.env.example` dan `config/database.php` adalah **
 
 ### Akun & Token Demo (`AdminSeeder` + `DemoSeeder`)
 
-`php artisan migrate --seed` bersifat **idempoten** (aman dijalankan berulang) dan mengisi data lengkap (sumber CSV nyata di disk `private`, Google Sheets link, konfigurasi, 5 skenario analisis `done`/`ai_status: ok|failed|quota_exceeded`/`failed`, laporan, grup duplikat, share aktif/kedaluwarsa/dicabut, dan audit log).
+`php artisan migrate --seed` bersifat **idempoten** (aman dijalankan berulang) dan mengisi dataset *time-series* **45 hari** agar grafik dan tabel dasbor terisi penuh: **8 akun**, **16 sumber data** (11 file CSV nyata di disk `private` + 5 tautan Google Sheets/HTTPS, total **22.760 baris**), **10 konfigurasi**, **36 analisis** (`29 done`, `2 processing`, `2 queued`, `3 failed`; mencakup `ai_status`: `ok`/`failed`/`quota_exceeded`), **29 laporan**, **85 sampel `report_groups`** (agregat laporan: `378` grup / `896` baris terdampak), **10 tautan share** (aktif/kedaluwarsa/dicabut), dan **28 audit log**.
 
 | Email | Peran | Status | Password |
 |---|---|---|---|
 | `admin@adoublee.test` *(dari `ADMIN_EMAIL`)* | `admin` | Aktif | `password` *(dari `ADMIN_PASSWORD`)* |
 | `rina@adoublee.test` | `user` | Aktif | `password` |
 | `budi@adoublee.test` | `user` | Aktif | `password` |
+| `dewi@adoublee.test` | `user` | Aktif | `password` |
+| `fajar@adoublee.test` | `user` | Aktif | `password` |
+| `nadia@adoublee.test` | `user` | Aktif | `password` |
+| `hendra@adoublee.test` | `user` | Aktif | `password` |
 | `siti@adoublee.test` | `user` | Nonaktif | `password` |
 
 Token share publik demo (aktif 30 hari, siap diuji pada `GET /api/v1/public/shares/{token}` dan `/groups`):
@@ -232,7 +236,8 @@ Berikut adalah linimasa pengembangan proyek Adoublee API yang direkonstruksi sec
 - **Penyelarasan Penuh ke PRD Backend v0.1 & SRS Mobile v0.1** (`4ce5fe5`, `f980e00`, `4108762`, `b597486`, `883e386`, `0f5e55f`): Penambahan dokumen `docs/PRD_Backend_Adoublee.md`, audit ulang kesesuaian PRD & SRS, penyelarasan `docs/ARCHITECTURE.md`, `openapi.yaml`, serta pembaruan `README.md`.
 - **Implementasi Penuh Backend Sesuai SRS v0.1 Terbaru** (`ca1a7b2`, `0f50371`, `7458958`, `c72f35c`, `1afa75d`, `ffc2002`, `d1d5aa1`, `24c6837`): Penyelarasan batas `5 MB` / `5.000` baris / `30` kolom / `100 MB` XLSX / timeout `10s` & kuota AI WIB (`10/user`, `200 global`, `8/menit`), migrasi `ai_status`/`ai_error`/`ai_retry_after_at` & flag `ai_generated`, 9 kode error RFC 7807 SRS Bag. 4.4 + `retry_after`, implementasi `DELETE /me` & `POST /me/password`, validasi `SOURCE_NOT_PUBLIC` (`accounts.google.com`/`Content-Type`/HTML), pemisahan job `DetectDuplicates` & `SummarizeReport`, endpoint `GET /public/shares/{token}/groups`, serta perluasan test Pest (`125/125 passed`, `554 assertions`).
 - **Finalisasi Dokumentasi Pasca-Implementasi SRS v0.1** (`f24e4b6`, `1ccb3b1`, `e30e2b7`, `1bb800e`, `4d2423e`): Pembersihan & penyelarasan penuh `docs/PRD_Backend_Adoublee.md`, `openapi.yaml` (`38` paths), `docs/API_AUDIT.md` (`96.5%`), `docs/ARCHITECTURE.md`, dan `README.md`.
-- **Migrasi Default ke MySQL 8 & Seeder Demo Idempoten** (`d4eb03b`, `8ede402`, `043d7df`, `cd16d03`): Perubahan default koneksi database ke MySQL 8 (`adoublee`) pada `.env.example` & `config/database.php` (CI tetap memakai SQLite), penambahan `DemoSeeder` lengkap & idempoten beserta berkas CSV nyata di disk `private` dan token share demo, `SeederTest` (`134/134 passed`, `698 assertions`), serta pembaruan panduan setup MySQL & akun demo di `README.md`.
+- **Migrasi Default ke MySQL 8 & Seeder Demo Idempoten** (`d4eb03b`, `8ede402`, `043d7df`, `cd16d03`, `c95f5da`): Perubahan default koneksi database ke MySQL 8 (`adoublee`) pada `.env.example` & `config/database.php` (CI tetap memakai SQLite), penambahan `DemoSeeder` lengkap & idempoten beserta berkas CSV nyata di disk `private` dan token share demo, `SeederTest` (`134/134 passed`, `698 assertions`), serta pembaruan panduan setup MySQL & akun demo di `README.md`.
+- **Akses Monitoring Admin & Perkayaan Seeder Grafik 45 Hari** (`a154822`, `7f4f37f`): Pembukaan akses baca lintas pengguna bagi peran `admin` pada method `index()` di `ConfigService`, `AnalysisService`, `ReportService`, dan `ShareService` untuk kebutuhan monitoring/pemantauan (disertai test di `AdminTest`), serta perkayaan `DemoSeeder` dengan dataset *time-series* 45 hari (`8` user, `16` source, `10` config, `36` analisis, `29` laporan, `85` grup duplikat, `10` share, `28` audit log) dan pembaruan `SeederTest`.
 
 ---
 
