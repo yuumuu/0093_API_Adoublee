@@ -3,10 +3,9 @@ info:
   title: Adoublee REST API
   version: 0.1.0
   description: >
-    REST API berbasis Laravel + MySQL 8 untuk aplikasi Android Adoublee (Kotlin + Jetpack Compose)
-    dan antarmuka admin. Mengacu pada PRD-ADOUBLEE-API v0.1 (`docs/PRD_Backend_Adoublee.md`)
-    dan SRS-ADOUBLEE-v0.1 (`SRS_MOBILE_APP.md`). Endpoint atau field yang ditandai
-    `[Target v0.1 — belum diimplementasi di kode saat ini]` mendokumentasikan gap terhadap kode aktual.
+    REST API berbasis Laravel 13 (target basis data MySQL 8) untuk aplikasi Android Adoublee
+    (Kotlin + Jetpack Compose) dan antarmuka admin. Selaras penuh dengan `PRD-ADOUBLEE-API v0.1`
+    (`docs/PRD_Backend_Adoublee.md`) dan `SRS-ADOUBLEE-v0.1` (`SRS_MOBILE_APP.md`).
 servers:
   - url: http://localhost:8000/api/v1
     description: Local development server
@@ -62,16 +61,19 @@ components:
             - SOURCE_LIMIT
             - AI_CONSENT_REQUIRED
             - AI_QUOTA_EXCEEDED
-            - AI_UNAVAILABLE
+            - SHARE_NOT_AVAILABLE
+            - AUTH_FAILED
             - CONFLICT
-          description: "[Target v0.1 — belum diimplementasi di kode saat ini] Kode error terstruktur RFC 7807 sesuai PRD Bag. 9 & SRS Bag. 4.4."
+          description: >
+            Kode error terstruktur RFC 7807 sesuai SRS Bag. 4.4. (`AI_UNAVAILABLE` tidak dikembalikan
+            secara sinkron di v0.1; kegagalan AI di worker dibaca dari `GET /analyses/{id}`.)
         detail:
           type: string
           example: Email telah terdaftar.
         retry_after:
           type: integer
           nullable: true
-          description: "[Target v0.1 — belum diimplementasi di kode saat ini] Detik tunggu sebelum retry (khusus 429 AI_QUOTA_EXCEEDED)."
+          description: Detik tunggu sebelum retry (khusus `429 AI_QUOTA_EXCEEDED` dari endpoint retry).
         instance:
           type: string
           nullable: true
@@ -177,16 +179,20 @@ components:
         status:
           type: string
           enum: [queued, processing, done, failed]
-          description: Status deteksi duplikat (terpisah dari status AI pada target v0.1).
+          description: Status deteksi duplikat (terpisah dari `ai_status`).
         ai_status:
           type: string
           enum: [pending, ok, failed, quota_exceeded]
-          nullable: true
-          description: "[Target v0.1 — belum diimplementasi di kode saat ini] Status ringkasan AI terpisah dari status deteksi."
+          description: Status ringkasan AI terpisah dari status deteksi duplikat.
         ai_error:
           type: string
           nullable: true
-          description: "[Target v0.1 — belum diimplementasi di kode saat ini] Pesan kesalahan khusus ringkasan AI."
+          description: Pesan kesalahan khusus ringkasan AI.
+        ai_retry_after_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Waktu reset kuota AI (UTC) saat `ai_status` bernilai `quota_exceeded`.
         ai_consent_at:
           type: string
           format: date-time
@@ -228,6 +234,9 @@ components:
         summary:
           type: string
           nullable: true
+        ai_generated:
+          type: boolean
+          description: Bernilai true jika laporan memiliki ringkasan AI (`SRS REQ-ANA-08`).
         duplicate_group_count:
           type: integer
         affected_row_count:
@@ -352,13 +361,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Problem429:
-      description: Terlalu banyak permintaan atau kuota AI habis (AI_QUOTA_EXCEEDED)
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-    Problem503:
-      description: Layanan AI tidak tersedia (AI_UNAVAILABLE) — target PRD/SRS v0.1
+      description: Terlalu banyak permintaan atau kuota AI habis (`AI_QUOTA_EXCEEDED`)
       content:
         application/problem+json:
           schema:
@@ -506,7 +509,7 @@ paths:
         '422': { $ref: '#/components/responses/Problem422' }
     delete:
       tags: [User]
-      summary: "[Target v0.1 — belum diimplementasi di kode saat ini] Hapus akun secara permanen"
+      summary: Hapus akun secara permanen
       description: >
         Menghapus akun beserta seluruh data dan berkas pengguna secara permanen dengan konfirmasi
         kata sandi (PRD Bag. 6, SRS REQ-PRF-04). Ditolak 409 CONFLICT bila masih ada analisis queued/processing.
@@ -528,10 +531,10 @@ paths:
   /me/password:
     post:
       tags: [User]
-      summary: "[Target v0.1 — belum diimplementasi di kode saat ini] Ganti kata sandi pengguna"
+      summary: Ganti kata sandi pengguna
       description: >
         Mengganti kata sandi dengan verifikasi `current_password` dan mencabut refresh token lain
-        (PRD Bag. 6, SRS REQ-PRF-03).
+        (PRD Bag. 6, SRS REQ-PRF-03). Opsional kirim `current_refresh_token` agar sesi aktif dipertahankan.
       requestBody:
         required: true
         content:
@@ -543,6 +546,7 @@ paths:
                 current_password: { type: string }
                 password: { type: string, minLength: 8 }
                 password_confirmation: { type: string }
+                current_refresh_token: { type: string, nullable: true }
       responses:
         '204': { description: Kata sandi berhasil diubah }
         '401': { $ref: '#/components/responses/Problem401' }
@@ -591,10 +595,9 @@ paths:
       tags: [Sources]
       summary: Unggah berkas CSV/XLSX atau daftarkan tautan HTTPS/Google Sheets
       description: >
-        Target PRD/SRS v0.1: batas 5 MB, 5.000 baris, 30 kolom, XLSX tidak terkompresi maks 100 MB,
-        timeout 10 detik, whitelist Content-Type, tolak redirect ke `accounts.google.com` & respons HTML
-        (`SOURCE_NOT_PUBLIC`), minimal header + 1 baris data. Catatan default kode saat ini:
-        10 MB, 10.000 baris, 50 kolom, timeout 15 detik.
+        Batas sesuai SRS/PRD v0.1: 5 MB (`5120 KB`), 5.000 baris, 30 kolom, XLSX tidak terkompresi
+        maks 100 MB, timeout 10 detik, whitelist Content-Type, tolak redirect ke `accounts.google.com`
+        dan respons HTML (`SOURCE_NOT_PUBLIC`), minimal 1 baris header + 1 baris data.
       requestBody:
         required: true
         content:
@@ -759,11 +762,10 @@ paths:
         '200': { description: Daftar analisis }
     post:
       tags: [Analyses]
-      summary: Jalankan analisis baru (antre job)
+      summary: Jalankan analisis baru (antre job DetectDuplicates)
       description: >
         Memerlukan `ai_consent: true` (jika tidak, 422 `AI_CONSENT_REQUIRED`).
-        Target PRD/SRS v0.1 memisahkan job `DetectDuplicates` dan `SummarizeReport` (Gemini Flash);
-        implementasi saat ini menggunakan 1 job `ProcessAnalysis`.
+        Menjalankan job terpisah `DetectDuplicates` lalu `SummarizeReport` (Gemini Flash / OpenAI).
       requestBody:
         required: true
         content:
@@ -801,8 +803,8 @@ paths:
       tags: [Analyses]
       summary: Perbarui label atau config analisis (memicu requeue jika config berubah)
       description: >
-        Target PRD v0.1: jika `config_id` berubah, `ai_consent: true` wajib dikirim ulang
-        (belum diwajibkan pada implementasi kode saat ini).
+        Jika `config_id` berubah (untuk non-admin), `ai_consent: true` wajib dikirim ulang
+        (jika tidak, 422 `AI_CONSENT_REQUIRED`) dan job `DetectDuplicates` diantrikan ulang.
       parameters:
         - name: analysis
           in: path
@@ -819,7 +821,7 @@ paths:
                 config_id: { type: integer }
                 ai_consent:
                   type: boolean
-                  description: "[Target v0.1 — belum diwajibkan di kode saat ini] Wajib true jika config_id berubah."
+                  description: Wajib true jika `config_id` berubah (untuk non-admin).
       responses:
         '200': { description: Analisis diperbarui }
         '404': { $ref: '#/components/responses/Problem404' }
@@ -843,9 +845,9 @@ paths:
       tags: [Analyses]
       summary: Ulangi deteksi analisis gagal atau ringkasan AI gagal/kuota habis
       description: >
-        Implementasi saat ini mengulang analisis dengan `status = failed`.
-        Target PRD/SRS v0.1: juga mendukung retry ringkasan AI saja saat `ai_status` bernilai
-        `failed` atau `quota_exceeded` tanpa persetujuan ulang selama konfigurasi tidak berubah.
+        Mengulang `DetectDuplicates` bila `status = failed`, atau mengulang `SummarizeReport` bila
+        `status = done` dan `ai_status` bernilai `failed` atau `quota_exceeded` tanpa persetujuan ulang.
+        Jika kuota AI habis saat retry, mengembalikan `429 AI_QUOTA_EXCEEDED` disertai `retry_after`.
       parameters:
         - name: analysis
           in: path
@@ -856,7 +858,6 @@ paths:
         '404': { $ref: '#/components/responses/Problem404' }
         '409': { $ref: '#/components/responses/Problem409' }
         '429': { $ref: '#/components/responses/Problem429' }
-        '503': { $ref: '#/components/responses/Problem503' }
 
   /reports:
     get:
@@ -1029,12 +1030,30 @@ paths:
     get:
       tags: [Public]
       security: []
-      summary: Akses laporan publik via token share (rate limit 60/menit/IP)
+      summary: Akses ringkasan laporan publik via token share (rate limit 60/menit/IP)
       description: >
         Mendukung deep link Android `adoublee://share/{token}` atau input manual URL/token (min 32 karakter).
-        Target SRS REQ-TMU-04: grup duplikat dipaginasi maksimal 50 item/halaman.
-        Implementasi kode saat ini mengembalikan array `groups` dibatasi 500 item.
-        Token tidak valid, kedaluwarsa, atau dicabut mengembalikan 404 yang identik.
+        Menyertakan flag `ai_generated`. Untuk pagination kelompok duplikat (maks 50/halaman),
+        gunakan `GET /public/shares/{token}/groups`.
+        Token tidak valid, kedaluwarsa, atau dicabut mengembalikan `404 SHARE_NOT_AVAILABLE` identik.
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Data laporan publik }
+        '404': { $ref: '#/components/responses/Problem404' }
+        '429': { $ref: '#/components/responses/Problem429' }
+
+  /public/shares/{token}/groups:
+    get:
+      tags: [Public]
+      security: []
+      summary: Daftar kelompok duplikat publik dengan cursor pagination (maks 50/halaman)
+      description: >
+        Sesuai SRS `REQ-TMU-04`. Token tidak valid, kedaluwarsa, atau dicabut mengembalikan
+        `404 SHARE_NOT_AVAILABLE` yang identik.
       parameters:
         - name: token
           in: path
@@ -1043,7 +1062,7 @@ paths:
         - $ref: '#/components/parameters/CursorParam'
         - $ref: '#/components/parameters/PerPageParam'
       responses:
-        '200': { description: Data laporan publik }
+        '200': { description: Daftar grup duplikat publik berpaginasi }
         '404': { $ref: '#/components/responses/Problem404' }
         '429': { $ref: '#/components/responses/Problem429' }
 
