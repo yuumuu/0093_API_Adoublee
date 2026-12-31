@@ -8,6 +8,7 @@ use App\Models\Share;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Pagination\CursorPaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -94,11 +95,44 @@ class ShareService
 
     /**
      * Publik: ambil data berbagi berdasarkan token (plain).
-     * Jika tidak ada / kedaluwarsa / dicabut → 404 dengan bentuk yang identik.
+     * Jika tidak ada / kedaluwarsa / dicabut → 404 SHARE_NOT_AVAILABLE yang identik.
      *
      * @throws HttpResponseException
      */
     public function publicShow(string $token): array
+    {
+        $share = $this->resolveActivePublicShare($token);
+        $report = $share->report;
+        $groups = $report->groups()->orderBy('id')->limit((int) config('adoublee.max_share_groups', 500))->get();
+
+        return [
+            'title' => $report->title,
+            'summary' => $report->summary,
+            'ai_generated' => $report->summary !== null && $report->summary !== '',
+            'duplicate_group_count' => $report->duplicate_group_count,
+            'affected_row_count' => $report->affected_row_count,
+            'groups' => $groups->map(fn ($g) => [
+                'key_value' => $g->key_value,
+                'row_numbers' => $g->row_numbers,
+                'row_count' => $g->row_count,
+            ])->values(),
+            'notes' => $report->notes,
+        ];
+    }
+
+    /**
+     * Publik: pagination kelompok duplikat (maks 50 item/halaman sesuai SRS REQ-TMU-04).
+     *
+     * @throws HttpResponseException
+     */
+    public function publicGroups(string $token, int $perPage): CursorPaginator
+    {
+        $share = $this->resolveActivePublicShare($token);
+
+        return $share->report->groups()->orderBy('id')->cursorPaginate($perPage);
+    }
+
+    protected function resolveActivePublicShare(string $token): Share
     {
         $tokenHash = hash('sha256', $token);
         $share = Share::where('token_hash', $tokenHash)->with('report')->first();
@@ -108,24 +142,13 @@ class ShareService
                 ApiProblem::respond(
                     404,
                     'Not found',
-                    'Tautan bagikan tidak valid atau telah kadaluarsa.',
+                    'Tautan tidak tersedia.',
+                    'https://adoublee.api/problems/share-not-available',
+                    code: 'SHARE_NOT_AVAILABLE',
                 )
             );
         }
 
-        $report = $share->report;
-        $groups = $report->groups()->orderBy('id')->limit(config('adoublee.max_share_groups', 500))->get();
-
-        return [
-            'title' => $report->title,
-            'summary' => $report->summary,
-            'duplicate_group_count' => $report->duplicate_group_count,
-            'groups' => $groups->map(fn ($g) => [
-                'key_value' => $g->key_value,
-                'row_numbers' => $g->row_numbers,
-                'row_count' => $g->row_count,
-            ])->values(),
-            'notes' => $report->notes,
-        ];
+        return $share;
     }
 }

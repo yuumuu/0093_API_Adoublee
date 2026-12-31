@@ -80,6 +80,9 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::get('public/shares/{token}', [PublicShareController::class, 'show'])
         ->name('public.shares.show')
         ->middleware('throttle:public.shares');
+    Route::get('public/shares/{token}/groups', [PublicShareController::class, 'groups'])
+        ->name('public.shares.groups')
+        ->middleware('throttle:public.shares');
 });
 
 // ---- Rate limiters ----
