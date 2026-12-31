@@ -4,13 +4,15 @@ namespace App\Services;
 
 use App\Contracts\AiSummarizer;
 use App\Http\Support\ApiProblem;
-use App\Jobs\ProcessAnalysis;
+use App\Jobs\DetectDuplicates;
+use App\Jobs\SummarizeReport;
 use App\Models\Analysis;
 use App\Models\Config;
 use App\Models\Report;
 use App\Models\ReportGroup;
 use App\Models\Source;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Bus;
@@ -57,6 +59,9 @@ class AnalysisService
             'config_id' => $config->id,
             'label' => $label,
             'status' => 'queued',
+            'ai_status' => 'pending',
+            'ai_error' => null,
+            'ai_retry_after_at' => null,
             'ai_consent_at' => now(),
         ]);
     }
@@ -78,6 +83,7 @@ class AnalysisService
                     409,
                     'Conflict',
                     'Analisis sedang diproses, tidak dapat diperbarui.',
+                    code: 'CONFLICT',
                 )
             );
         }
@@ -99,16 +105,35 @@ class AnalysisService
             }
         }
 
+        if ($configChanged && ! $user->isAdmin()) {
+            $consented = ! empty($data['ai_consent']) && filter_var($data['ai_consent'], FILTER_VALIDATE_BOOLEAN);
+            if (! $consented) {
+                throw new HttpResponseException(
+                    ApiProblem::respond(
+                        422,
+                        'Unprocessable Entity',
+                        'Persetujuan AI (ai_consent) wajib dikirim ulang saat mengubah konfigurasi.',
+                        'https://adoublee.api/problems/ai-consent-required',
+                        code: 'AI_CONSENT_REQUIRED',
+                    )
+                );
+            }
+        }
+
         $analysis->update($payload);
 
         if ($configChanged) {
             $analysis->update([
                 'status' => 'queued',
+                'ai_status' => 'pending',
+                'ai_error' => null,
+                'ai_retry_after_at' => null,
+                'ai_consent_at' => now(),
                 'error_message' => null,
                 'started_at' => null,
                 'finished_at' => null,
             ]);
-            Bus::dispatch(new ProcessAnalysis($analysis->id));
+            Bus::dispatch(new DetectDuplicates($analysis->id));
         }
 
         return $analysis->fresh();
@@ -125,6 +150,7 @@ class AnalysisService
                     409,
                     'Conflict',
                     'Analisis sedang diproses, tidak dapat dihapus.',
+                    code: 'CONFLICT',
                 )
             );
         }
@@ -133,36 +159,87 @@ class AnalysisService
     }
 
     /**
-     * Uji coba ulang analisis yang gagal.
+     * Uji coba ulang deteksi yang gagal atau ringkasan AI yang gagal / melewati kuota.
      */
     public function retry(User $user, Analysis $analysis): Analysis
     {
-        if ($analysis->status !== 'failed') {
-            throw new HttpResponseException(
-                ApiProblem::respond(
-                    409,
-                    'Conflict',
-                    'Hanya analisis dengan status failed yang dapat diulang.',
-                )
-            );
+        if ($analysis->status === 'failed') {
+            $analysis->update([
+                'status' => 'queued',
+                'ai_status' => 'pending',
+                'ai_error' => null,
+                'ai_retry_after_at' => null,
+                'error_message' => null,
+                'started_at' => null,
+                'finished_at' => null,
+            ]);
+
+            Bus::dispatch(new DetectDuplicates($analysis->id));
+
+            return $analysis->fresh();
         }
 
-        $analysis->update([
-            'status' => 'queued',
-            'error_message' => null,
-            'started_at' => null,
-            'finished_at' => null,
-        ]);
+        if ($analysis->status === 'done' && in_array($analysis->ai_status, ['failed', 'quota_exceeded'], true)) {
+            $quota = $this->checkAiQuotaStatus($analysis->user_id);
+            if (! $quota['allowed']) {
+                $analysis->update([
+                    'ai_status' => 'quota_exceeded',
+                    'ai_error' => $quota['reason'],
+                    'ai_retry_after_at' => $quota['retry_after_at'],
+                    'error_message' => $quota['reason'],
+                ]);
 
-        Bus::dispatch(new ProcessAnalysis($analysis->id));
+                throw new HttpResponseException(
+                    ApiProblem::respond(
+                        429,
+                        'Too Many Requests',
+                        $quota['reason'],
+                        'https://adoublee.api/problems/ai-quota-exceeded',
+                        code: 'AI_QUOTA_EXCEEDED',
+                        retryAfter: $quota['retry_after'],
+                    )
+                );
+            }
 
-        return $analysis->fresh();
+            $analysis->update([
+                'ai_status' => 'pending',
+                'ai_error' => null,
+                'ai_retry_after_at' => null,
+                'error_message' => null,
+            ]);
+
+            Bus::dispatch(new SummarizeReport($analysis->id));
+
+            return $analysis->fresh();
+        }
+
+        throw new HttpResponseException(
+            ApiProblem::respond(
+                409,
+                'Conflict',
+                'Hanya analisis gagal atau ringkasan AI gagal/kuota habis yang dapat diulang.',
+                code: 'CONFLICT',
+            )
+        );
     }
 
     /**
-     * Proses analisis (dipanggil oleh ProcessAnalysis job).
+     * Proses lengkap (wrapper kompatibilitas): deteksi duplikat lalu ringkasan AI.
      */
     public function process(Analysis $analysis): void
+    {
+        $this->detectDuplicates($analysis, dispatchSummary: false);
+
+        $fresh = $analysis->fresh();
+        if ($fresh && $fresh->status === 'done') {
+            $this->summarizeReport($fresh);
+        }
+    }
+
+    /**
+     * Langkah deteksi duplikat (dipanggil oleh DetectDuplicates job).
+     */
+    public function detectDuplicates(Analysis $analysis, bool $dispatchSummary = true): void
     {
         $analysis->update([
             'status' => 'processing',
@@ -182,7 +259,6 @@ class AnalysisService
             return;
         }
 
-        // Langkah 2 & 3: ambil data dan parse dengan batasan baris/kolom.
         try {
             $rows = $this->readRows($source);
         } catch (\Throwable $e) {
@@ -195,7 +271,6 @@ class AnalysisService
             return;
         }
 
-        // Langkah 4: normalisasi dan deteksi duplikat.
         $keyColumns = $config->key_columns ?? [];
         $normalizeCase = (bool) ($config->normalize_case ?? true);
         $normalizeTrim = (bool) ($config->normalize_trim ?? true);
@@ -206,43 +281,17 @@ class AnalysisService
         $duplicateGroupCount = count($duplicateGroups);
         $affectedRowCount = array_sum(array_map(fn ($g) => $g['row_count'], $duplicateGroups));
 
-        $stats = [
-            'total_rows' => count($rows),
-            'duplicate_group_count' => $duplicateGroupCount,
-            'affected_row_count' => $affectedRowCount,
-        ];
-
-        // Langkah 6: payload AI (maksimal 20 baris sampel, tidak seluruh berkas).
-        $samples = array_slice($rows, 0, config('adoublee.ai_sample_rows', 20));
-
-        // Langkah 7 & 8: cek kuota AI per user per hari SEBELUM memanggil AI.
-        $aiAllowed = $this->checkAiQuota($analysis->user_id);
-        if ($aiAllowed) {
-            $aiResult = $this->summarizeWithAi($stats, [
-                'key_columns' => $keyColumns,
-                'normalize_case' => $normalizeCase,
-                'normalize_trim' => $normalizeTrim,
-            ], $samples);
-        } else {
-            $aiResult = [
-                'summary' => null,
-                'model' => null,
-                'error' => 'Batas permintaan AI per hari tercapai.',
-            ];
-        }
-
-        // Langkah 9: simpan report dan report_groups dalam satu transaksi.
-        DB::transaction(function () use ($analysis, $stats, $duplicateGroups, $aiResult) {
+        DB::transaction(function () use ($analysis, $duplicateGroupCount, $affectedRowCount, $duplicateGroups) {
             Report::where('analysis_id', $analysis->id)->delete();
 
             $report = Report::create([
                 'analysis_id' => $analysis->id,
                 'user_id' => $analysis->user_id,
                 'title' => $analysis->label,
-                'summary' => $aiResult['summary'] ?? null,
-                'duplicate_group_count' => $stats['duplicate_group_count'],
-                'affected_row_count' => $stats['affected_row_count'],
-                'ai_model' => $aiResult['model'] ?? null,
+                'summary' => null,
+                'duplicate_group_count' => $duplicateGroupCount,
+                'affected_row_count' => $affectedRowCount,
+                'ai_model' => null,
             ]);
 
             foreach ($duplicateGroups as $group) {
@@ -253,18 +302,101 @@ class AnalysisService
                     'row_count' => $group['row_count'],
                 ]);
             }
-
-            if ($aiResult['error'] !== null && $aiResult['error'] !== '') {
-                $analysis->update([
-                    'error_message' => $aiResult['error'],
-                ]);
-            }
         });
 
-        // Analisis tetap done meski AI gagal (hanya langkah 3 dan 7 yang gagal membuat failed).
         $analysis->update([
             'status' => 'done',
+            'ai_status' => 'pending',
+            'ai_error' => null,
+            'ai_retry_after_at' => null,
+            'error_message' => null,
             'finished_at' => now(),
+        ]);
+
+        if ($dispatchSummary) {
+            Bus::dispatch(new SummarizeReport($analysis->id));
+        }
+    }
+
+    /**
+     * Langkah ringkasan AI terpisah (dipanggil oleh SummarizeReport job).
+     */
+    public function summarizeReport(Analysis $analysis): void
+    {
+        $report = $analysis->report;
+        $source = $analysis->source;
+        $config = $analysis->config;
+
+        if (! $report || ! $source || ! $config) {
+            $analysis->update([
+                'ai_status' => 'failed',
+                'ai_error' => 'Laporan, sumber, atau konfigurasi tidak ditemukan untuk ringkasan AI.',
+                'error_message' => 'Laporan, sumber, atau konfigurasi tidak ditemukan untuk ringkasan AI.',
+            ]);
+
+            return;
+        }
+
+        $quota = $this->consumeAiQuota($analysis->user_id);
+        if (! $quota['allowed']) {
+            $analysis->update([
+                'ai_status' => 'quota_exceeded',
+                'ai_error' => $quota['reason'],
+                'ai_retry_after_at' => $quota['retry_after_at'],
+                'error_message' => $quota['reason'],
+            ]);
+
+            return;
+        }
+
+        try {
+            $rows = $this->readRows($source);
+        } catch (\Throwable $e) {
+            $msg = 'Gagal membaca sampel data untuk AI: '.$e->getMessage();
+            $analysis->update([
+                'ai_status' => 'failed',
+                'ai_error' => $msg,
+                'ai_retry_after_at' => null,
+                'error_message' => $msg,
+            ]);
+
+            return;
+        }
+
+        $samples = array_slice($rows, 0, (int) config('adoublee.ai_sample_rows', 20));
+        $stats = [
+            'total_rows' => count($rows),
+            'duplicate_group_count' => $report->duplicate_group_count,
+            'affected_row_count' => $report->affected_row_count,
+        ];
+
+        $aiResult = $this->summarizeWithAi($stats, [
+            'key_columns' => $config->key_columns ?? [],
+            'normalize_case' => (bool) ($config->normalize_case ?? true),
+            'normalize_trim' => (bool) ($config->normalize_trim ?? true),
+        ], $samples);
+
+        if (($aiResult['error'] ?? null) !== null && $aiResult['error'] !== '') {
+            $analysis->update([
+                'ai_status' => 'failed',
+                'ai_error' => $aiResult['error'],
+                'ai_retry_after_at' => null,
+                'error_message' => $aiResult['error'],
+            ]);
+
+            return;
+        }
+
+        $report->update([
+            'summary' => $aiResult['summary'] ?? null,
+            'ai_model' => $aiResult['model'] ?? null,
+        ]);
+
+        $analysis->update([
+            'ai_status' => 'ok',
+            'ai_error' => null,
+            'ai_retry_after_at' => null,
+            'error_message' => null,
         ]);
     }
 
@@ -382,14 +514,100 @@ class AnalysisService
 
     protected function checkAiQuota(int $userId): bool
     {
-        $limit = (int) config('adoublee.ai_requests_per_user_per_day', 20);
-        $key = 'adoublee.ai_quota:user:'.$userId.':'.now()->format('Y-m-d');
+        return $this->consumeAiQuota($userId)['allowed'];
+    }
 
-        $count = Cache::increment($key);
-        if ($count === 1) {
-            Cache::put($key, 1, now()->endOfDay());
+    /**
+     * Cek kuota AI tanpa menambah counter (dipakai endpoint sinkron retry).
+     *
+     * @return array{allowed: bool, reason: ?string, retry_after: ?int, retry_after_at: ?CarbonImmutable}
+     */
+    public function checkAiQuotaStatus(int $userId): array
+    {
+        $tz = (string) config('adoublee.ai_quota_timezone', 'Asia/Jakarta');
+        $now = CarbonImmutable::now($tz);
+        $day = $now->format('Y-m-d');
+        $minute = $now->format('Y-m-d-H-i');
+
+        $userLimit = (int) config('adoublee.ai_requests_per_user_per_day', 10);
+        $globalLimit = (int) config('adoublee.ai_requests_global_per_day', 200);
+        $minuteLimit = (int) config('adoublee.ai_requests_per_minute', 8);
+
+        $userCount = (int) Cache::get('adoublee.ai_quota:user:'.$userId.':'.$day, 0);
+        if ($userCount >= $userLimit) {
+            $retryAt = $now->endOfDay();
+
+            return [
+                'allowed' => false,
+                'reason' => 'Batas permintaan AI per pengguna per hari tercapai.',
+                'retry_after' => max(1, (int) $now->diffInSeconds($retryAt)),
+                'retry_after_at' => $retryAt->utc(),
+            ];
         }
 
-        return $count <= $limit;
+        $globalCount = (int) Cache::get('adoublee.ai_quota:global:'.$day, 0);
+        if ($globalCount >= $globalLimit) {
+            $retryAt = $now->endOfDay();
+
+            return [
+                'allowed' => false,
+                'reason' => 'Batas permintaan AI global per hari tercapai.',
+                'retry_after' => max(1, (int) $now->diffInSeconds($retryAt)),
+                'retry_after_at' => $retryAt->utc(),
+            ];
+        }
+
+        $minuteCount = (int) Cache::get('adoublee.ai_quota:minute:'.$minute, 0);
+        if ($minuteCount >= $minuteLimit) {
+            $retryAt = $now->endOfMinute()->addSecond();
+
+            return [
+                'allowed' => false,
+                'reason' => 'Batas laju permintaan AI per menit tercapai.',
+                'retry_after' => max(1, (int) $now->diffInSeconds($retryAt)),
+                'retry_after_at' => $retryAt->utc(),
+            ];
+        }
+
+        return [
+            'allowed' => true,
+            'reason' => null,
+            'retry_after' => null,
+            'retry_after_at' => null,
+        ];
+    }
+
+    /**
+     * Cek dan konsumsi 3 lapis kuota AI (per-user harian, global harian WIB, dan per-menit).
+     *
+     * @return array{allowed: bool, reason: ?string, retry_after: ?int, retry_after_at: ?CarbonImmutable}
+     */
+    protected function consumeAiQuota(int $userId): array
+    {
+        $status = $this->checkAiQuotaStatus($userId);
+        if (! $status['allowed']) {
+            return $status;
+        }
+
+        $tz = (string) config('adoublee.ai_quota_timezone', 'Asia/Jakarta');
+        $now = CarbonImmutable::now($tz);
+        $day = $now->format('Y-m-d');
+        $minute = $now->format('Y-m-d-H-i');
+
+        $this->incrementWithExpiry('adoublee.ai_quota:user:'.$userId.':'.$day, $now->endOfDay());
+        $this->incrementWithExpiry('adoublee.ai_quota:global:'.$day, $now->endOfDay());
+        $this->incrementWithExpiry('adoublee.ai_quota:minute:'.$minute, $now->endOfMinute()->addSecond());
+
+        return $status;
+    }
+
+    protected function incrementWithExpiry(string $key, CarbonImmutable $expiresAt): int
+    {
+        $count = (int) Cache::increment($key);
+        if ($count === 1) {
+            Cache::put($key, 1, $expiresAt);
+        }
+
+        return $count;
     }
 }

@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Requests\Api\V1\StoreAnalysisRequest;
 use App\Http\Requests\Api\V1\UpdateAnalysisRequest;
 use App\Http\Resources\Api\V1\AnalysisResource;
-use App\Jobs\ProcessAnalysis;
+use App\Jobs\DetectDuplicates;
 use App\Models\Analysis;
 use App\Services\AnalysisService;
 use App\Services\AuditService;
@@ -29,7 +29,7 @@ class AnalysisController extends BaseController
 
         $analysis = $analysisService->store($this->authUser(), $request->validated());
 
-        ProcessAnalysis::dispatch($analysis->id);
+        DetectDuplicates::dispatch($analysis->id);
 
         $auditService->write($this->authUser(), 'analysis.created', Analysis::class, $analysis->id, $request);
 

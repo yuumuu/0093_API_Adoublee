@@ -1,6 +1,6 @@
 <?php
 
-use App\Jobs\ProcessAnalysis;
+use App\Jobs\DetectDuplicates;
 use App\Models\Analysis;
 use App\Models\Config;
 use App\Models\Source;
@@ -75,7 +75,7 @@ new #[Title('Analyses — Adoublee')] class extends Component {
             'label' => $this->label ?: null,
         ]);
 
-        ProcessAnalysis::dispatch($analysis->id);
+        DetectDuplicates::dispatch($analysis->id);
 
         $this->reset(['label', 'aiConsent']);
         unset($this->analyses, $this->hasActiveJobs);

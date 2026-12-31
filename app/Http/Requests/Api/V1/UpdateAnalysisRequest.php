@@ -16,6 +16,7 @@ class UpdateAnalysisRequest extends FormRequest
         return [
             'label' => ['sometimes', 'required', 'string', 'max:255'],
             'config_id' => ['sometimes', 'required', 'exists:configs,id'],
+            'ai_consent' => ['sometimes', 'boolean'],
         ];
     }
 }
