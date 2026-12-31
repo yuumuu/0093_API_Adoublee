@@ -6,7 +6,8 @@
     <body class="min-h-screen bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100">
         <div class="mx-auto flex min-h-screen max-w-5xl flex-col justify-between px-6 py-10">
             <header class="flex items-center justify-between">
-                <a href="{{ route('home') }}" class="flex items-center gap-2 font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                <a href="{{ route('home') }}" class="flex items-center gap-2.5 font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                    <x-app-logo-icon class="size-8" />
                     <span>Adoublee</span>
                 </a>
 

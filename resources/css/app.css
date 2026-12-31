@@ -2,6 +2,7 @@
 @import '../../vendor/livewire/flux/dist/flux.css';
 
 @source '../views';
+@source '../js';
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../vendor/livewire/flux-pro/stubs/**/*.blade.php';
 @source '../../vendor/livewire/flux/stubs/**/*.blade.php';
@@ -9,7 +10,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-sans: 'Inter', 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
 
     --color-zinc-50: #fafafa;
     --color-zinc-100: #f5f5f5;
@@ -23,36 +24,297 @@
     --color-zinc-900: #171717;
     --color-zinc-950: #0a0a0a;
 
-    --color-accent: var(--color-neutral-800);
-    --color-accent-content: var(--color-neutral-800);
-    --color-accent-foreground: var(--color-white);
+    /* Adoublee 60-30-10 tokens for Tailwind v4 utilities */
+    --color-canvas: var(--bg-canvas);
+    --color-surface: var(--bg-surface);
+    --color-subtle: var(--bg-subtle);
+
+    /* 30% Deep Forest (Primary) */
+    --color-brand: var(--brand-accent);
+    --color-brand-hover: var(--btn-primary-hover);
+    --color-brand-soft: var(--brand-accent-soft);
+    --color-brand-border: var(--brand-accent-border);
+
+    /* 10% Honey Amber (Additional Accent) */
+    --color-amber-accent: var(--amber-accent);
+    --color-amber-soft: var(--amber-soft);
+    --color-amber-border: var(--amber-border);
+    --color-amber-fg: var(--amber-fg);
+
+    --color-success: var(--success-fg);
+    --color-success-soft: var(--success-bg);
+    --color-success-border: var(--success-border);
+
+    --color-warning: var(--warn-fg);
+    --color-warning-soft: var(--warn-bg);
+    --color-warning-border: var(--warn-border);
+
+    --color-danger: var(--danger-fg);
+    --color-danger-soft: var(--danger-bg);
+    --color-danger-border: var(--danger-border);
+
+    --color-info: var(--info-fg);
+    --color-info-soft: var(--info-bg);
+    --color-info-border: var(--info-border);
+
+    /* Flux accent alignment (Livewire /settings/*) */
+    --color-accent: var(--btn-primary-bg);
+    --color-accent-content: var(--btn-primary-bg);
+    --color-accent-foreground: var(--btn-primary-fg);
+
+    /* UI-Kit shadow aliases */
+    --shadow-attio-xs: var(--shadow-xs);
+    --shadow-attio-sm: var(--shadow-sm);
+    --shadow-attio-popover: var(--shadow-popover);
+    --shadow-attio-modal: var(--shadow-modal);
+}
+
+/* ============================================================
+   DESIGN TOKENS — ADOUBLEE PRESISI (60-30-10)
+   60% Pure Neutral (persis kas-sekolah)
+   30% Deep Forest (primary)
+   10% Honey Amber #F38F02 (additional accent)
+   ============================================================ */
+:root {
+    --font-sans: 'Inter', 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+
+    /* 60% Pure Neutral (persis kas-sekolah) */
+    --bg-canvas: #ffffff;
+    --bg-sidebar: #fafafa;
+    --bg-surface: #ffffff;
+    --bg-subtle: #f4f5f7;
+    --bg-hover: #f9fafb;
+    --bg-active: #efeff2;
+    --text-primary: #1b1d21;
+    --text-secondary: #667085;
+    --text-muted: #6b7280;
+    --border-default: #e4e7ec;
+    --border-subtle: #eceef2;
+    --border-strong: #d0d5dd;
+
+    /* 30% Deep Forest (Primary) */
+    --btn-primary-bg: #14532d;
+    --btn-primary-hover: #0f4023;
+    --btn-primary-fg: #ffffff;
+    --link-fg: #15803d;
+    --brand-accent: #14532d;
+    --brand-accent-soft: #ecfdf5;
+    --brand-accent-border: #bbf7d0;
+
+    /* 10% Honey Amber (Additional Accent) */
+    --amber-accent: #f38f02;
+    --amber-hover: #d97706;
+    --amber-fg: #b45309;
+    --amber-soft: #fffbeb;
+    --amber-border: #fde68a;
+
+    /* Semantic status */
+    --in-fg: #047857;
+    --in-bg: #ecfdf5;
+    --in-border: #a7f3d0;
+    --out-fg: #be123c;
+    --out-bg: #fff1f2;
+    --out-border: #fecdd3;
+    --warn-fg: #92400e;
+    --warn-bg: #fffbeb;
+    --warn-border: #f59e0b;
+    --danger-fg: #b91c1c;
+    --danger-bg: #fef2f2;
+    --danger-border: #fca5a5;
+    --success-fg: var(--in-fg);
+    --success-bg: var(--in-bg);
+    --success-border: var(--in-border);
+    --info-fg: #1d4ed8;
+    --info-bg: #eff6ff;
+    --info-border: #bfdbfe;
+
+    /* Standarisasi Radius, Shadow, & Tinggi Kontrol */
+    --radius-xs: 4px;
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 10px;
+    --radius-xl: 12px;
+    --radius-full: 9999px;
+
+    --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.04);
+    --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.06), 0 1px 2px rgba(16, 24, 40, 0.04);
+    --shadow-popover: 0 8px 24px rgba(16, 24, 40, 0.12);
+    --shadow-modal: 0 18px 40px rgba(16, 24, 40, 0.18);
+
+    --control-sm: 28px;
+    --control-md: 36px;
+    --control-lg: 44px;
+
+    --tooltip-bg: #1f2124;
+    --tooltip-fg: #f8fafc;
+    --tooltip-muted: #98a2b3;
+    --tooltip-kbd-bg: #32363e;
+    --tooltip-kbd-bd: #474d59;
+
+    /* Token shadcn-vue selaras neutral + Deep Forest */
+    --background: 0 0% 100%;
+    --foreground: 220 10% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 220 10% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 220 10% 12%;
+    --primary: 144 61% 20%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 14% 96%;
+    --secondary-foreground: 220 10% 12%;
+    --muted: 220 14% 96%;
+    --muted-foreground: 220 9% 46%;
+    --accent: 220 14% 94%;
+    --accent-foreground: 220 10% 12%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 13% 91%;
+    --input: 216 12% 84%;
+    --ring: 144 61% 20%;
+    --radius: 0.375rem;
+}
+
+.dark {
+    /* 60% Pure Neutral Dark (persis kas-sekolah) */
+    --bg-canvas: #0d0e10;
+    --bg-sidebar: #111316;
+    --bg-surface: #15171b;
+    --bg-subtle: #1c1f24;
+    --bg-hover: #181b20;
+    --bg-active: #1f2229;
+    --text-primary: #eff1f4;
+    --text-secondary: #9aa2ae;
+    --text-muted: #828b99;
+    --border-default: #23272e;
+    --border-subtle: #1b1e24;
+    --border-strong: #323741;
+
+    /* 30% Deep Forest Dark (Primary) */
+    --btn-primary-bg: #166534;
+    --btn-primary-hover: #15803d;
+    --btn-primary-fg: #ffffff;
+    --link-fg: #4ade80;
+    --brand-accent: #22c55e;
+    --brand-accent-soft: rgba(22, 163, 74, 0.14);
+    --brand-accent-border: rgba(34, 197, 94, 0.35);
+
+    /* 10% Honey Amber Dark (Additional Accent) */
+    --amber-accent: #f38f02;
+    --amber-hover: #ff9f1a;
+    --amber-fg: #fbbf24;
+    --amber-soft: rgba(243, 143, 2, 0.14);
+    --amber-border: rgba(243, 143, 2, 0.38);
+
+    --in-fg: #34d399;
+    --in-bg: rgba(16, 185, 129, 0.14);
+    --in-border: rgba(16, 185, 129, 0.3);
+    --out-fg: #fb7185;
+    --out-bg: rgba(244, 63, 94, 0.14);
+    --out-border: rgba(244, 63, 94, 0.3);
+    --warn-fg: #fde68a;
+    --warn-bg: rgba(245, 158, 11, 0.14);
+    --warn-border: #d97706;
+    --danger-fg: #fca5a5;
+    --danger-bg: rgba(239, 68, 68, 0.14);
+    --danger-border: rgba(239, 68, 68, 0.38);
+    --success-fg: var(--in-fg);
+    --success-bg: var(--in-bg);
+    --success-border: var(--in-border);
+    --info-fg: #93c5fd;
+    --info-bg: rgba(59, 130, 246, 0.14);
+    --info-border: rgba(59, 130, 246, 0.35);
+
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+    --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.32);
+    --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.45);
+    --shadow-modal: 0 22px 48px rgba(0, 0, 0, 0.58);
+
+    --tooltip-bg: #f3f4f6;
+    --tooltip-fg: #0d0e10;
+    --tooltip-muted: #5c6470;
+    --tooltip-kbd-bg: #e2e5ea;
+    --tooltip-kbd-bd: #cbd0d8;
+
+    --background: 220 11% 6%;
+    --foreground: 220 13% 94%;
+    --card: 220 12% 9%;
+    --card-foreground: 220 13% 94%;
+    --popover: 220 12% 9%;
+    --popover-foreground: 220 13% 94%;
+    --primary: 142 64% 24%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 12% 13%;
+    --secondary-foreground: 220 13% 94%;
+    --muted: 220 12% 13%;
+    --muted-foreground: 218 11% 65%;
+    --accent: 220 12% 15%;
+    --accent-foreground: 220 13% 94%;
+    --destructive: 0 62% 55%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 12% 16%;
+    --input: 220 12% 22%;
+    --ring: 142 71% 45%;
 }
 
 @layer theme {
     .dark {
-        --color-accent: var(--color-white);
-        --color-accent-content: var(--color-white);
-        --color-accent-foreground: var(--color-neutral-800);
+        --color-accent: var(--btn-primary-bg);
+        --color-accent-content: var(--btn-primary-bg);
+        --color-accent-foreground: var(--btn-primary-fg);
     }
 }
 
 @layer base {
-
     *,
     ::after,
     ::before,
     ::backdrop,
     ::file-selector-button {
-        border-color: var(--color-gray-200, currentColor);
+        border-color: var(--border-default);
+    }
+
+    html,
+    body {
+        font-family: var(--font-sans);
+        background-color: var(--bg-canvas);
+        color: var(--text-primary);
+        -webkit-font-smoothing: antialiased;
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--brand-accent);
+        outline-offset: 2px;
+    }
+
+    button:not(:disabled),
+    summary,
+    select:not(:disabled),
+    input[type='checkbox']:not(:disabled),
+    input[type='radio']:not(:disabled),
+    [role='button']:not([aria-disabled='true']),
+    [role='tab']:not([aria-disabled='true']),
+    [role='switch']:not([aria-disabled='true']),
+    a[href],
+    label[for] {
+        cursor: pointer;
+    }
+
+    button:disabled,
+    input:disabled,
+    select:disabled,
+    textarea:disabled,
+    [aria-disabled='true'] {
+        cursor: not-allowed;
     }
 }
 
+/* Flux field helpers (for Livewire /settings/* pages) */
 [data-flux-field]:not(ui-radio, ui-checkbox) {
     @apply grid gap-2;
 }
 
 [data-flux-label] {
-    @apply  !mb-0 !leading-tight;
+    @apply !mb-0 !leading-tight;
 }
 
 input:focus[data-flux-control],
@@ -61,6 +323,227 @@ select:focus[data-flux-control] {
     @apply outline-hidden ring-2 ring-accent ring-offset-2 ring-offset-accent-foreground;
 }
 
-/* \[:where(&)\]:size-4 {
-    @apply size-4;
-} */
+/* UI-Kit Studio utility classes */
+.tabular-nums {
+    font-variant-numeric: tabular-nums;
+}
+
+.ring-focus {
+    outline: 2px solid var(--brand-accent);
+    outline-offset: 2px;
+}
+
+.attio-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    min-height: 32px;
+    padding: 0.375rem 0.75rem;
+    border-radius: 6px;
+    background-color: var(--btn-primary-bg);
+    color: var(--btn-primary-fg);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    transition: background-color 0.12s ease;
+}
+
+.attio-btn-primary:hover:not(:disabled) {
+    background-color: var(--btn-primary-hover);
+}
+
+.attio-btn-primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.attio-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    min-height: 32px;
+    padding: 0.375rem 0.75rem;
+    border-radius: 6px;
+    border: 1px solid var(--border-default);
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.attio-btn-secondary:hover:not(:disabled) {
+    background-color: var(--bg-hover);
+    border-color: var(--border-strong);
+}
+
+.attio-input {
+    width: 100%;
+    min-height: 36px;
+    padding: 0.4rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: 0.8125rem;
+}
+
+.attio-input:disabled,
+.attio-input[readonly] {
+    background-color: var(--bg-subtle);
+    color: var(--text-secondary);
+    cursor: not-allowed;
+}
+
+.attio-table-scroll {
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+}
+
+.attio-grid {
+    width: 100%;
+    min-width: 100%;
+    border-collapse: collapse;
+    background-color: var(--bg-canvas);
+}
+
+.attio-grid th {
+    height: 36px;
+    padding: 0 12px;
+    background-color: var(--bg-canvas);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    border-bottom: 1px solid var(--border-default);
+    border-right: 1px solid var(--border-subtle);
+    white-space: nowrap;
+}
+
+.attio-grid th:not(.text-right):not(.text-center) {
+    text-align: left;
+}
+
+.attio-grid td {
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--border-subtle);
+    border-right: 1px solid var(--border-subtle);
+    font-size: 13px;
+    vertical-align: middle;
+}
+
+.attio-grid.density-comfortable td {
+    padding: 11px 14px;
+    font-size: 13.5px;
+}
+
+.attio-grid th:last-child,
+.attio-grid td:last-child {
+    border-right: none;
+}
+
+html.table-striped .attio-grid tbody tr:nth-child(even) {
+    background-color: rgba(148, 163, 184, 0.055);
+}
+
+html.dark.table-striped .attio-grid tbody tr:nth-child(even) {
+    background-color: rgba(255, 255, 255, 0.025);
+}
+
+html.text-scale-large {
+    font-size: 112.5%;
+}
+
+html.text-scale-large .attio-grid td {
+    font-size: 14.5px;
+}
+
+.attio-grid tbody tr:hover {
+    background-color: var(--bg-hover) !important;
+}
+
+.kbd-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10.5px;
+    font-weight: 600;
+    border-radius: 4px;
+    background-color: var(--bg-subtle);
+    border: 1px solid var(--border-default);
+    color: var(--text-secondary);
+}
+
+.nav-item-tooltip {
+    position: absolute;
+    left: calc(100% + 10px);
+    top: 50%;
+    transform: translateY(-50%) translateX(-4px);
+    z-index: 60;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    background-color: var(--tooltip-bg);
+    color: var(--tooltip-fg);
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    box-shadow: 0 8px 24px rgba(16, 24, 40, 0.14);
+    transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+.group:hover .nav-item-tooltip,
+.group:focus-visible .nav-item-tooltip {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+    }
+}
+
+@media print {
+    :root,
+    html,
+    html.dark,
+    body {
+        --bg-canvas: #ffffff !important;
+        --bg-sidebar: #ffffff !important;
+        --bg-surface: #ffffff !important;
+        --bg-subtle: #f4f5f7 !important;
+        --text-primary: #1b1d21 !important;
+        --text-secondary: #667085 !important;
+        --border-default: #d0d5dd !important;
+        background: #ffffff !important;
+        color: #1b1d21 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+    .no-print {
+        display: none !important;
+    }
+    .printable-sheet {
+        max-width: none !important;
+        width: 100% !important;
+        margin: 0 !important;
+        border: none !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        color: #1b1d21 !important;
+    }
+}

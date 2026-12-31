@@ -187,83 +187,108 @@ new #[Title('Security settings')] class extends Component {
 
     <flux:heading level="2" class="sr-only">{{ __('Security settings') }}</flux:heading>
 
-    <x-pages::settings.layout :heading="__('Update password')" :subheading="__('Ensure your account is using a long, random password to stay secure')">
-        <form method="POST" wire:submit="updatePassword" class="mt-6 space-y-6">
-            <flux:input
-                wire:model="current_password"
-                :label="__('Current password')"
-                type="password"
-                required
-                autocomplete="current-password"
-                viewable
-            />
-            <flux:input
-                wire:model="password"
-                :label="__('New password')"
-                type="password"
-                required
-                autocomplete="new-password"
-                passwordrules="{{ \Illuminate\Validation\Rules\Password::defaults()->toPasswordRulesString() }}"
-                viewable
-            />
-            <flux:input
-                wire:model="password_confirmation"
-                :label="__('Confirm password')"
-                type="password"
-                required
-                autocomplete="new-password"
-                passwordrules="{{ \Illuminate\Validation\Rules\Password::defaults()->toPasswordRulesString() }}"
-                viewable
-            />
-
-            <div class="flex items-center gap-4">
-                <flux:button variant="primary" type="submit" data-test="update-password-button">
-                    {{ __('Save') }}
-                </flux:button>
+    <x-pages::settings.layout heading="Keamanan Akun" subheading="Perbarui kata sandi, kelola autentikasi dua faktor, dan passkey perangkat Anda.">
+        <!-- Card 1: Update password -->
+        <div class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-hidden">
+            <div class="px-5 py-3 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)]">
+                <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)]">{{ __('Update password') }}</h2>
+                <p class="text-[11.5px] text-[var(--text-muted)]">Gunakan kata sandi panjang dan unik agar akun tetap terlindungi.</p>
             </div>
-        </form>
+
+            <form method="POST" wire:submit="updatePassword" class="p-5 space-y-4">
+                <flux:input
+                    wire:model="current_password"
+                    :label="__('Current password')"
+                    type="password"
+                    required
+                    autocomplete="current-password"
+                    viewable
+                />
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <flux:input
+                        wire:model="password"
+                        :label="__('New password')"
+                        type="password"
+                        required
+                        autocomplete="new-password"
+                        passwordrules="{{ \Illuminate\Validation\Rules\Password::defaults()->toPasswordRulesString() }}"
+                        viewable
+                    />
+                    <flux:input
+                        wire:model="password_confirmation"
+                        :label="__('Confirm password')"
+                        type="password"
+                        required
+                        autocomplete="new-password"
+                        passwordrules="{{ \Illuminate\Validation\Rules\Password::defaults()->toPasswordRulesString() }}"
+                        viewable
+                    />
+                </div>
+
+                <div class="flex items-center justify-end pt-2 border-t border-[var(--border-subtle)]">
+                    <button
+                        type="submit"
+                        data-test="update-password-button"
+                        class="inline-flex items-center justify-center rounded-[var(--radius-sm)] bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] px-4 h-[var(--control-md)] text-[13px] font-medium text-white transition cursor-pointer"
+                    >
+                        Simpan Kata Sandi
+                    </button>
+                </div>
+            </form>
+        </div>
 
         {{-- @chisel-2fa --}}
         @if ($canManageTwoFactor)
-            <section class="mt-12">
-                <flux:heading>{{ __('Two-factor authentication') }}</flux:heading>
-                <flux:subheading>{{ __('Manage your two-factor authentication settings') }}</flux:subheading>
+            <section class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-hidden">
+                <div class="px-5 py-3 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)] flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)]">{{ __('Two-factor authentication') }}</h2>
+                        <p class="text-[11.5px] text-[var(--text-muted)]">Lapisan keamanan tambahan menggunakan kode 6 digit dari aplikasi autentikator di ponsel Anda.</p>
+                    </div>
 
-                <div class="flex flex-col w-full mx-auto space-y-6 text-sm" wire:cloak>
                     @if ($twoFactorEnabled)
-                        <div class="space-y-4">
-                            <flux:text>
-                                {{ __('You will be prompted for a secure, random pin during login, which you can retrieve from the TOTP-supported application on your phone.') }}
-                            </flux:text>
-
-                            <div class="flex justify-start">
-                                <flux:button
-                                    variant="danger"
-                                    wire:click="disable"
-                                >
-                                    {{ __('Disable 2FA') }}
-                                </flux:button>
-                            </div>
-
-                            <livewire:pages::settings.two-factor.recovery-codes :$requiresConfirmation />
-                        </div>
+                        <span class="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                            Aktif
+                        </span>
                     @else
-                        <div class="space-y-4">
-                            <flux:text variant="subtle">
-                                {{ __('When you enable two-factor authentication, you will be prompted for a secure pin during login. This pin can be retrieved from a TOTP-supported application on your phone.') }}
-                            </flux:text>
+                        <span class="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                            <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+                            Nonaktif
+                        </span>
+                    @endif
+                </div>
 
-                            <flux:modal.trigger name="two-factor-setup-modal">
-                                <flux:button
-                                    variant="primary"
-                                    wire:click="$dispatch('start-two-factor-setup')"
-                                >
-                                    {{ __('Enable 2FA') }}
-                                </flux:button>
-                            </flux:modal.trigger>
+                <div class="p-5 space-y-5 text-sm" wire:cloak>
+                    @if ($twoFactorEnabled)
+                        <p class="text-[12.5px] leading-relaxed text-[var(--text-secondary)]">
+                            {{ __('You will be prompted for a secure, random pin during login, which you can retrieve from the TOTP-supported application on your phone.') }}
+                        </p>
 
-                            <livewire:pages::settings.two-factor-setup-modal :requires-confirmation="$requiresConfirmation" />
+                        <div class="flex justify-start">
+                            <flux:button variant="danger" wire:click="disable">
+                                {{ __('Disable 2FA') }}
+                            </flux:button>
                         </div>
+
+                        <livewire:pages::settings.two-factor.recovery-codes :$requiresConfirmation />
+                    @else
+                        <p class="text-[12.5px] leading-relaxed text-[var(--text-secondary)]">
+                            {{ __('When you enable two-factor authentication, you will be prompted for a secure pin during login. This pin can be retrieved from a TOTP-supported application on your phone.') }}
+                        </p>
+
+                        <flux:modal.trigger name="two-factor-setup-modal">
+                            <button
+                                type="button"
+                                wire:click="$dispatch('start-two-factor-setup')"
+                                class="inline-flex items-center justify-center rounded-[var(--radius-sm)] bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] px-4 h-[var(--control-md)] text-[13px] font-medium text-white transition cursor-pointer"
+                            >
+                                {{ __('Enable 2FA') }}
+                            </button>
+                        </flux:modal.trigger>
+
+                        <livewire:pages::settings.two-factor-setup-modal :requires-confirmation="$requiresConfirmation" />
                     @endif
                 </div>
             </section>
@@ -272,29 +297,36 @@ new #[Title('Security settings')] class extends Component {
 
         {{-- @chisel-passkeys --}}
         @if ($canManagePasskeys)
-            <section class="mt-12">
-                <flux:heading>{{ __('Passkeys') }}</flux:heading>
-                <flux:subheading>{{ __('Manage your passkeys for passwordless sign-in') }}</flux:subheading>
+            <section class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-hidden">
+                <div class="px-5 py-3 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)] flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)]">{{ __('Passkeys') }}</h2>
+                        <p class="text-[11.5px] text-[var(--text-muted)]">{{ __('Manage your passkeys for passwordless sign-in') }}</p>
+                    </div>
+                    <span class="inline-flex items-center rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] tabular-nums">
+                        {{ count($passkeys) }} perangkat
+                    </span>
+                </div>
 
-                <div class="mt-6 flex flex-col w-full mx-auto space-y-6 text-sm" wire:cloak>
-                    <div class="border rounded-lg border-zinc-200 dark:border-zinc-700 overflow-hidden">
+                <div class="p-5 space-y-5 text-sm" wire:cloak>
+                    <div class="border rounded-[var(--radius-md)] border-[var(--border-default)] bg-[var(--bg-canvas)] overflow-hidden">
                         @forelse ($passkeys as $passkey)
-                            <div class="flex items-center justify-between p-4 {{ ! $loop->last ? 'border-b border-zinc-200 dark:border-zinc-700' : '' }}">
-                                <div class="flex items-center gap-4">
-                                    <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 dark:bg-zinc-800">
-                                        <flux:icon.key class="size-5 text-zinc-500 dark:text-zinc-400" />
+                            <div class="flex items-center justify-between gap-3 p-4 {{ ! $loop->last ? 'border-b border-[var(--border-default)]' : '' }}">
+                                <div class="flex items-center gap-3.5 min-w-0">
+                                    <div class="flex size-10 shrink-0 items-center justify-center rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)]">
+                                        <flux:icon.key class="size-5 text-[var(--brand-accent)]" />
                                     </div>
-                                    <div class="space-y-1">
-                                        <div class="flex items-center gap-2.5">
-                                            <p class="font-medium tracking-tight">{{ $passkey['name'] }}</p>
+                                    <div class="space-y-0.5 min-w-0">
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <p class="font-medium text-[var(--text-primary)] truncate">{{ $passkey['name'] }}</p>
                                             @if ($passkey['authenticator'])
                                                 <flux:badge size="sm">{{ $passkey['authenticator'] }}</flux:badge>
                                             @endif
                                         </div>
-                                        <p class="text-zinc-500 dark:text-zinc-400 text-xs">
+                                        <p class="text-[var(--text-muted)] text-[11.5px]">
                                             {{ __('Added :time', ['time' => $passkey['created_at_diff']]) }}
                                             @if ($passkey['last_used_at_diff'])
-                                                <span class="opacity-50 mx-1">/</span>
+                                                <span class="opacity-50 mx-1">&middot;</span>
                                                 {{ __('Last used :time', ['time' => $passkey['last_used_at_diff']]) }}
                                             @endif
                                         </p>
@@ -307,16 +339,16 @@ new #[Title('Security settings')] class extends Component {
                                     icon="trash"
                                     icon:variant="outline"
                                     wire:click="confirmDelete({{ $passkey['id'] }})"
-                                    class="text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50"
+                                    class="text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 shrink-0"
                                 />
                             </div>
                         @empty
                             <div class="p-8 text-center">
-                                <div class="mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl bg-zinc-100 dark:bg-zinc-800">
-                                    <flux:icon.key class="size-7 text-zinc-400 dark:text-zinc-500" />
+                                <div class="mx-auto mb-3 flex size-12 items-center justify-center rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)]">
+                                    <flux:icon.key class="size-6 text-[var(--text-muted)]" />
                                 </div>
-                                <p class="font-medium">{{ __('No passkeys yet') }}</p>
-                                <flux:text class="mt-1">{{ __('Add a passkey to sign in without a password') }}</flux:text>
+                                <p class="font-semibold text-[var(--text-primary)]">{{ __('No passkeys yet') }}</p>
+                                <p class="mt-1 text-[12px] text-[var(--text-secondary)]">{{ __('Add a passkey to sign in without a password') }}</p>
                             </div>
                         @endforelse
                     </div>
@@ -335,25 +367,19 @@ new #[Title('Security settings')] class extends Component {
         @close="closeDeleteModal"
         wire:model="showDeleteModal"
     >
-        <div class="space-y-6">
-            <div class="space-y-2">
-                <flux:heading size="lg">{{ __('Remove passkey') }}</flux:heading>
-                <flux:text>
+        <div class="space-y-5">
+            <div class="space-y-1.5">
+                <h3 class="text-[16px] font-semibold text-[var(--text-primary)]">{{ __('Remove passkey') }}</h3>
+                <p class="text-[12.5px] leading-relaxed text-[var(--text-secondary)]">
                     {{ __('Are you sure you want to remove the passkey ":name"? You will no longer be able to use it to sign in.', ['name' => $deletingPasskeyName]) }}
-                </flux:text>
+                </p>
             </div>
 
-            <div class="flex gap-3 justify-end">
-                <flux:button
-                    variant="outline"
-                    wire:click="closeDeleteModal"
-                >
-                    {{ __('Cancel') }}
+            <div class="flex gap-2 justify-end pt-2 border-t border-[var(--border-subtle)]">
+                <flux:button variant="outline" wire:click="closeDeleteModal">
+                    Batal
                 </flux:button>
-                <flux:button
-                    variant="danger"
-                    wire:click="deletePasskey"
-                >
+                <flux:button variant="danger" wire:click="deletePasskey">
                     {{ __('Remove passkey') }}
                 </flux:button>
             </div>

@@ -90,43 +90,69 @@ new #[Title('Profile settings')] class extends Component {
 
     <flux:heading level="2" class="sr-only">{{ __('Profile settings') }}</flux:heading>
 
-    <x-pages::settings.layout :heading="__('Profile')" :subheading="__('Update your name and email address')">
-        <form wire:submit="updateProfileInformation" class="my-6 w-full space-y-6">
-            <flux:input wire:model="name" :label="__('Name')" type="text" required autofocus autocomplete="name" />
+    <x-pages::settings.layout heading="Profil Akun" subheading="Kelola nama tampilan, alamat email, dan status akun workspace Adoublee Anda.">
+        @php $user = auth()->user(); @endphp
 
-            <div>
-                <flux:input wire:model="email" :label="__('Email')" type="email" required autocomplete="email" />
+        <!-- Kartu Ringkasan Pengguna -->
+        <div class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3.5 min-w-0">
+                <div class="w-12 h-12 rounded-full bg-[var(--brand-accent-soft)] border border-[var(--brand-accent-border)] text-[var(--link-fg)] font-semibold text-[16px] grid place-items-center shrink-0">
+                    {{ $user?->initials() }}
+                </div>
+                <div class="min-w-0">
+                    <div class="text-[15px] font-semibold text-[var(--text-primary)] truncate">{{ $user?->name }}</div>
+                    <div class="text-[12.5px] text-[var(--text-secondary)] truncate">{{ $user?->email }}</div>
+                </div>
+            </div>
+            <div class="text-[11.5px] text-[var(--text-muted)] tabular-nums">
+                Bergabung {{ $user?->created_at?->locale('id')->translatedFormat('d M Y') ?? '-' }}
+            </div>
+        </div>
+
+        <!-- Form Informasi Profil -->
+        <div class="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-hidden">
+            <div class="px-5 py-3 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)]">
+                <h2 class="text-[13.5px] font-semibold text-[var(--text-primary)]">Informasi Pribadi</h2>
+                <p class="text-[11.5px] text-[var(--text-muted)]">Perubahan alamat email akan meminta verifikasi ulang.</p>
+            </div>
+
+            <form wire:submit="updateProfileInformation" class="p-5 space-y-4">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <flux:input wire:model="name" label="Nama Lengkap" type="text" required autofocus autocomplete="name" />
+                    <flux:input wire:model="email" label="Alamat Email" type="email" required autocomplete="email" />
+                </div>
 
                 {{-- @chisel-email-verification --}}
                 @if ($this->hasUnverifiedEmail)
-                    <div>
-                        <flux:text class="mt-4">
-                            {{ __('Your email address is unverified.') }}
-
-                            <flux:link class="text-sm cursor-pointer" wire:click.prevent="resendVerificationNotification">
-                                {{ __('Click here to re-send the verification email.') }}
-                            </flux:link>
-                        </flux:text>
+                    <div class="rounded-[var(--radius-md)] border border-[var(--amber-border)] bg-[var(--amber-soft)] p-3.5 space-y-1.5 text-[12px] text-[var(--amber-fg)]">
+                        <div class="font-semibold">Alamat email Anda belum terverifikasi.</div>
+                        <p class="opacity-90">
+                            Periksa kotak masuk Anda atau
+                            <button type="button" class="font-semibold underline cursor-pointer" wire:click.prevent="resendVerificationNotification">
+                                kirim ulang tautan verifikasi
+                            </button>.
+                        </p>
 
                         @if (session('status') === 'verification-link-sent')
-                            <flux:text class="mt-2 font-medium !dark:text-green-400 !text-green-600">
-                                {{ __('A new verification link has been sent to your email address.') }}
-                            </flux:text>
+                            <p class="font-semibold text-emerald-700 dark:text-emerald-400">
+                                Tautan verifikasi baru telah dikirim ke alamat email Anda.
+                            </p>
                         @endif
                     </div>
                 @endif
                 {{-- @end-chisel-email-verification --}}
-            </div>
 
-            <div class="flex items-center gap-4">
-                <div class="flex items-center justify-end">
-                    <flux:button variant="primary" type="submit" class="w-full" data-test="update-profile-button">
-                        {{ __('Save') }}
-                    </flux:button>
+                <div class="flex items-center justify-end pt-1 border-t border-[var(--border-subtle)]">
+                    <button
+                        type="submit"
+                        data-test="update-profile-button"
+                        class="mt-3 inline-flex items-center justify-center rounded-[var(--radius-sm)] bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] px-4 h-[var(--control-md)] text-[13px] font-medium text-white transition cursor-pointer"
+                    >
+                        Simpan Perubahan
+                    </button>
                 </div>
-
-            </div>
-        </form>
+            </form>
+        </div>
 
         {{-- @chisel-email-verification --}}
         @if ($this->showDeleteUser)
