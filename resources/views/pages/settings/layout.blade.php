@@ -1,20 +1,12 @@
-<div class="flex items-start max-md:flex-col">
-    <div class="me-10 w-full pb-4 md:w-[220px]">
-        <flux:navlist aria-label="{{ __('Settings') }}">
-            <flux:navlist.item :href="route('profile.edit')" wire:navigate>{{ __('Profile') }}</flux:navlist.item>
-            <flux:navlist.item :href="route('security.edit')" wire:navigate>{{ __('Security') }}</flux:navlist.item>
-            <flux:navlist.item :href="route('appearance.edit')" wire:navigate>{{ __('Appearance') }}</flux:navlist.item>
-        </flux:navlist>
+<div class="max-w-[920px] mx-auto px-4 md:px-6 py-6 space-y-5">
+    <div class="space-y-1">
+        <h1 class="text-[18px] font-semibold tracking-tight text-[var(--text-primary)]">{{ $heading ?? '' }}</h1>
+        @if (! empty($subheading))
+            <p class="text-[12.5px] text-[var(--text-secondary)]">{{ $subheading }}</p>
+        @endif
     </div>
 
-    <flux:separator class="md:hidden" />
-
-    <div class="flex-1 self-stretch max-md:pt-6">
-        <flux:heading>{{ $heading ?? '' }}</flux:heading>
-        <flux:subheading>{{ $subheading ?? '' }}</flux:subheading>
-
-        <div class="mt-5 w-full max-w-lg">
-            {{ $slot }}
-        </div>
+    <div class="space-y-5">
+        {{ $slot }}
     </div>
 </div>
