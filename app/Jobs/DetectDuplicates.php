@@ -43,7 +43,11 @@ class DetectDuplicates implements ShouldQueue
                 'finished_at' => now(),
             ]);
 
-            throw $e;
+            $isSync = ($this->job?->getConnectionName() === 'sync') || config('queue.default') === 'sync';
+
+            if (! $isSync) {
+                throw $e;
+            }
         }
     }
 }

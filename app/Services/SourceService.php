@@ -680,18 +680,30 @@ class SourceService
         return 'csv';
     }
 
-    public function writeTempFile(string $contents): string
+    public function writeTempFile(string $contents, ?string $preferredDir = null): string
     {
-        $tmpDir = storage_path('app/private/tmp');
-        if (! is_dir($tmpDir)) {
-            mkdir($tmpDir, 0755, true);
+        $useDir = $preferredDir ?? storage_path('app/private/tmp');
+        if (! is_dir($useDir)) {
+            @mkdir($useDir, 0755, true);
         }
 
-        $temp = tempnam($tmpDir, 'adoublee_source_');
+        $fallbackDir = sys_get_temp_dir();
+        if (! is_dir($useDir) || ! is_writable($useDir)) {
+            $useDir = $fallbackDir;
+        }
+
+        $temp = @tempnam($useDir, 'adoublee_source_');
+        if ($temp === false && $useDir !== $fallbackDir) {
+            $temp = @tempnam($fallbackDir, 'adoublee_source_');
+        }
         if ($temp === false) {
             throw new \RuntimeException('Gagal membuat berkas temp.');
         }
-        file_put_contents($temp, $contents);
+
+        if (file_put_contents($temp, $contents) === false) {
+            @unlink($temp);
+            throw new \RuntimeException('Gagal menulis berkas temp.');
+        }
 
         return $temp;
     }

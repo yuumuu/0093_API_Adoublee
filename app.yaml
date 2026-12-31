@@ -1,7 +1,7 @@
-kind: wasmer.io/App.v0
 name: adoublee
+app_id: da_Ra7IetdUgkOE
 owner: yuumuu
-package: yuumuu/adoublee@=0.1.0
+package: yuumuu/adoublee@=0.1.1
 locality:
   regions:
   - fr-roub1
@@ -56,4 +56,4 @@ scaling:
   mode: single_concurrency
 redirect:
   force_https: true
-app_id: da_Ra7IetdUgkOE
+kind: wasmer.io/App.v0
