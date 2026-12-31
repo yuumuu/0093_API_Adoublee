@@ -12,10 +12,10 @@ Dokumen acuan resmi:
 
 ## 1. Ringkasan Sistem & Hasil Audit Progres API
 
-Berdasarkan audit terbaru per **31 Desember 2026** setelah seluruh gap fungsional `SRS_MOBILE_APP.md` (`SRS-ADOUBLEE-v0.1`) dan `PRD-ADOUBLEE-API v0.1` diimplementasikan:
+Berdasarkan audit terbaru per **31 Desember 2026** setelah seluruh gap fungsional `SRS_MOBILE_APP.md` (`SRS-ADOUBLEE-v0.1`) dan `PRD-ADOUBLEE-API v0.1` diimplementasikan serta **deployment produksi Wasmer Edge `v0.1.1`** (`https://adoublee.wasmer.app/api/v1/`) terverifikasi aktif:
 
-- **Kesesuaian Penuh terhadap PRD & SRS v0.1**: **96.5%** *(naik dari 85.1% — seluruh `GAP-01` s.d. `GAP-09` telah selesai; sisa 3.5% = verifikasi infra produksi Wasmer edge/MySQL 8, uji beban p95, keputusan paket JWT, dan backlog anotasi tipe PHPStan pada file lama)*
-- **Pest Test Suite**: **134 passed / 134 total** (**698 assertions**, 100% PASS)
+- **Kesesuaian Penuh terhadap PRD & SRS v0.1**: **96.5%** *(naik dari 85.1% — seluruh `GAP-01` s.d. `GAP-09` telah selesai; deployment Wasmer Edge + MySQL produksi telah aktif; sisa backlog = uji beban p95, keputusan paket JWT, dan anotasi tipe PHPStan file lama)*
+- **Pest Test Suite**: **143 passed / 143 total** (**961 assertions**, 100% PASS)
 - **Laravel Pint**: **PASSED (0 issues)** | **PHPStan Level 7 (file baru Desember)**: **0 errors**
 
 | No | Domain Audit (PRD / SRS v0.1) | Bobot | Skor Sebelum | Skor Akhir |
@@ -143,15 +143,20 @@ Token share publik demo (aktif 30 hari, siap diuji pada `GET /api/v1/public/shar
 | `LOGIN_FAILURE_DECAY_MINUTES` | `15` | Jendela waktu lockout login (menit) |
 | `PUBLIC_SHARE_RATE_LIMIT` | `60` | Batas akses share publik per menit/IP |
 
-### Menjalankan Server, Queue Worker & Catatan Deployment
+### Menjalankan Server, Queue Worker & Deployment Wasmer Edge
 
 ```bash
 php artisan serve
 php artisan queue:work
 ```
 
-- **Target Produksi (PRD Bag. 1, 8, 12)**: basis data **MySQL 8** dan deployment **Wasmer edge**.
-- **Catatan Worker**: dukungan proses latar belakang (`queue:work`) dan koneksi MySQL 8 di Wasmer edge perlu diverifikasi pada **Fase 0**. Bila runtime edge tidak mendukung worker terus-menerus, jalankan `php artisan queue:work` di host terpisah (mis. VPS kecil).
+- **Produksi Aktif (Wasmer Edge `v0.1.1`)**:
+  - **Base URL REST API**: `https://adoublee.wasmer.app/api/v1/`
+  - **Web App / Dashboard**: `https://adoublee.wasmer.app`
+  - **Queue Mode Serverless**: `QUEUE_CONNECTION=sync` (deteksi duplikat + verifikasi AI selesai berurutan dalam satu request HTTP `202` tanpa perlu `queue:work` daemon; `max_execution_time = 90` detik).
+  - **Penyimpanan & Database**: Persistent volume `adoublee-storage` (`100 GB`) di-mount ke `/app/storage/app` dengan fallback `sys_get_temp_dir()` (`/tmp`), serta database MySQL Wasmer (`db_d66109f4`, seluruh 16 migrasi telah berjalan).
+  - **AI Produksi**: `AI_PROVIDER=gemini`, `AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `AI_MODEL=gemini-3-flash-preview`.
+  - **Secrets Produksi**: `APP_KEY`, `JWT_SECRET`, `AI_API_KEY`, `ADMIN_PASSWORD`, dan kredensial DB disimpan terpisah di Wasmer Secrets (tidak pernah di-commit ke git).
 
 ### Contoh Alur `curl`
 
@@ -233,11 +238,14 @@ Berikut adalah linimasa pengembangan proyek Adoublee API yang direkonstruksi sec
 - **Sinkronisasi Spesifikasi OpenAPI 3** (`7c7d2fd`, `70a3705`, `301d47b`): Penyelarasan schema resource dengan implementasi aktual, dokumentasi endpoint `/`, respons `Problem405`, query parameter filter, dan skema `requestBody` pada endpoint update & admin.
 - **Laporan Audit & Dokumentasi Arsitektur** (`cd27957`, `f0e3a75`): Penyusunan laporan audit progres API lengkap di `docs/API_AUDIT.md` dan dokumentasi arsitektur serta desain keamanan sistem di `docs/ARCHITECTURE.md`.
 - **Pembaruan Dokumentasi README** (`1d0517b`, `18a8a69`, `ebfa8df`, `c327ecb`): Pembaruan ringkasan sistem, hasil audit progres API, matriks endpoint, panduan setup lokal & tabel `.env`, contoh alur `curl`, kontrol keamanan, serta linimasa mingguan dari riwayat git.
-- **Penyelarasan Penuh ke PRD Backend v0.1 & SRS Mobile v0.1** (`4ce5fe5`, `f980e00`, `4108762`, `b597486`, `883e386`, `0f5e55f`): Penambahan dokumen `docs/PRD_Backend_Adoublee.md`, audit ulang kesesuaian PRD & SRS, penyelarasan `docs/ARCHITECTURE.md`, `openapi.yaml`, serta pembaruan `README.md`.
-- **Implementasi Penuh Backend Sesuai SRS v0.1 Terbaru** (`ca1a7b2`, `0f50371`, `7458958`, `c72f35c`, `1afa75d`, `ffc2002`, `d1d5aa1`, `24c6837`): Penyelarasan batas `5 MB` / `5.000` baris / `30` kolom / `100 MB` XLSX / timeout `10s` & kuota AI WIB (`10/user`, `200 global`, `8/menit`), migrasi `ai_status`/`ai_error`/`ai_retry_after_at` & flag `ai_generated`, 9 kode error RFC 7807 SRS Bag. 4.4 + `retry_after`, implementasi `DELETE /me` & `POST /me/password`, validasi `SOURCE_NOT_PUBLIC` (`accounts.google.com`/`Content-Type`/HTML), pemisahan job `DetectDuplicates` & `SummarizeReport`, endpoint `GET /public/shares/{token}/groups`, serta perluasan test Pest (`125/125 passed`, `554 assertions`).
-- **Finalisasi Dokumentasi Pasca-Implementasi SRS v0.1** (`f24e4b6`, `1ccb3b1`, `e30e2b7`, `1bb800e`, `4d2423e`): Pembersihan & penyelarasan penuh `docs/PRD_Backend_Adoublee.md`, `openapi.yaml` (`38` paths), `docs/API_AUDIT.md` (`96.5%`), `docs/ARCHITECTURE.md`, dan `README.md`.
-- **Migrasi Default ke MySQL 8 & Seeder Demo Idempoten** (`d4eb03b`, `8ede402`, `043d7df`, `cd16d03`, `c95f5da`): Perubahan default koneksi database ke MySQL 8 (`adoublee`) pada `.env.example` & `config/database.php` (CI tetap memakai SQLite), penambahan `DemoSeeder` lengkap & idempoten beserta berkas CSV nyata di disk `private` dan token share demo, `SeederTest` (`134/134 passed`, `698 assertions`), serta pembaruan panduan setup MySQL & akun demo di `README.md`.
-- **Akses Monitoring Admin & Perkayaan Seeder Grafik 45 Hari** (`a154822`, `7f4f37f`): Pembukaan akses baca lintas pengguna bagi peran `admin` pada method `index()` di `ConfigService`, `AnalysisService`, `ReportService`, dan `ShareService` untuk kebutuhan monitoring/pemantauan (disertai test di `AdminTest`), serta perkayaan `DemoSeeder` dengan dataset *time-series* 45 hari (`8` user, `16` source, `10` config, `36` analisis, `29` laporan, `85` grup duplikat, `10` share, `28` audit log) dan pembaruan `SeederTest`.
+- **Penyelarasan Penuh ke PRD Backend v0.1 & SRS Mobile v0.1** (`28e355b`, `6fdd5c2`, `07a9ec1`, `2d44f8d`, `f4386ef`, `833bcd0`): Penambahan dokumen `docs/PRD_Backend_Adoublee.md`, audit ulang kesesuaian PRD & SRS, penyelarasan `docs/ARCHITECTURE.md`, `openapi.yaml`, serta pembaruan `README.md`.
+- **Implementasi Penuh Backend Sesuai SRS v0.1 Terbaru** (`9b21529`, `03f25c4`, `e87d96a`, `fe380e5`, `7082a85`, `f67bde6`, `bc850e2`, `ec10952`): Penyelarasan batas `5 MB` / `5.000` baris / `30` kolom / `100 MB` XLSX / timeout `10s` & kuota AI WIB (`10/user`, `200 global`, `8/menit`), migrasi `ai_status`/`ai_error`/`ai_retry_after_at` & flag `ai_generated`, 9 kode error RFC 7807 SRS Bag. 4.4 + `retry_after`, implementasi `DELETE /me` & `POST /me/password`, validasi `SOURCE_NOT_PUBLIC` (`accounts.google.com`/`Content-Type`/HTML), pemisahan job `DetectDuplicates` & `SummarizeReport`, endpoint `GET /public/shares/{token}/groups`, serta perluasan test Pest (`125/125 passed`, `554 assertions`).
+- **Finalisasi Dokumentasi Pasca-Implementasi SRS v0.1** (`5a16982`, `c055756`, `13183e9`, `f247dea`, `0fa23a6`): Pembersihan & penyelarasan penuh `docs/PRD_Backend_Adoublee.md`, `openapi.yaml` (`38` paths), `docs/API_AUDIT.md` (`96.5%`), `docs/ARCHITECTURE.md`, dan `README.md`.
+- **Migrasi Default ke MySQL 8 & Seeder Demo Idempoten** (`6915787`, `549a066`, `d5b0c12`, `f319c5c`, `e7a9f3e`): Perubahan default koneksi database ke MySQL 8 (`adoublee`) pada `.env.example` & `config/database.php` (CI tetap memakai SQLite), penambahan `DemoSeeder` lengkap & idempoten beserta berkas CSV nyata di disk `private` dan token share demo, `SeederTest` (`134/134 passed`, `698 assertions`), serta pembaruan panduan setup MySQL & akun demo di `README.md`.
+- **Akses Monitoring Admin & Perkayaan Seeder Grafik 45 Hari** (`3451a77`, `dc89985`): Pembukaan akses baca lintas pengguna bagi peran `admin` pada method `index()` di `ConfigService`, `AnalysisService`, `ReportService`, dan `ShareService` untuk kebutuhan monitoring/pemantauan (disertai test di `AdminTest`), serta perkayaan `DemoSeeder` dengan dataset *time-series* 45 hari (`8` user, `16` source, `10` config, `36` analisis, `29` laporan, `85` grup duplikat, `10` share, `28` audit log) dan pembaruan `SeederTest`.
+- **Perbaikan Google Sheets, Frontend Inertia & Sampel AI** (`8f3bcec`, `5cae1bc`, `c937af0`, `6efdf57`, `a6db5b1`): Penggunaan folder temp writable di `SourceService`/`AnalysisService`, perbaikan URL ekspor CSV Google Sheets tanpa `gid=0` default, migrasi antarmuka web dashboard ke Inertia, peningkatan `max_tokens` ringkasan Gemini, serta prioritas baris duplikat aktual pada sampel AI.
+- **Deteksi Hybrid Near-Duplicate, Verifikasi AI & Konteks Analisis** (`7ca0919`): Migrasi kolom `analyses.context`, `report_groups.match_type`, dan `report_groups.reason`, detektor kandidat kemiripan TF-IDF *cosine similarity* + fallback string pendek di `AnalysisService`, verifikasi JSON terstruktur Gemini (`max_tokens: 8192`) dengan validasi anti-halusinasi nomor baris, serta dukungan kolom `match_type`/`reason` di API & ekspor CSV (`140/140 passed`).
+- **Deployment Produksi Wasmer Edge `v0.1.1`** (`fdc651e`, `90f5ec5`): Konfigurasi `app.yaml`, persistent volume `adoublee-storage` (`100 GB`), pengerasan `QUEUE_CONNECTION=sync` agar kegagalan deteksi tetap mengembalikan `202` (`status: failed`), fallback temp ke `/tmp`, dukungan fallback `DB_NAME` untuk MySQL/PostgreSQL, `max_execution_time=90`, `WasmerReadinessTest` (**143/143 passed**, `961 assertions`), serta verifikasi live di `https://adoublee.wasmer.app/api/v1/`.
 
 ---
 
@@ -267,7 +275,7 @@ Berikut adalah linimasa pengembangan proyek Adoublee API yang direkonstruksi sec
 ### Menjalankan Pengujian & Quality Gates
 
 ```bash
-# Test suite Pest (134 tests, 698 assertions — 100% PASS)
+# Test suite Pest (143 tests, 961 assertions — 100% PASS)
 php artisan test
 
 # Pemeriksaan gaya kode Laravel Pint (PASS — 0 issues)
