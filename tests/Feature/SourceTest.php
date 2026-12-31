@@ -201,3 +201,45 @@ it('decodes XML entities, aligns sparse columns in XLSX, and hides storage_path'
         ->assertStatus(200)
         ->assertJsonMissingPath('data.storage_path');
 });
+
+it('rejects private Google login redirects, HTML responses, unsupported MIME, and header-only files', function () {
+    $user = User::factory()->create();
+    $token = jwtFor($user);
+
+    // Redirect to accounts.google.com -> SOURCE_NOT_PUBLIC
+    $mockRedirect = new MockHandler([
+        new Response(302, ['Location' => 'https://accounts.google.com/ServiceLogin']),
+    ]);
+    app()->instance(Client::class, new Client(['handler' => HandlerStack::create($mockRedirect)]));
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->postJson("{$this->baseUrl}/sources", ['source_url' => 'https://example.com/private.csv'])
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'SOURCE_NOT_PUBLIC');
+
+    // text/html -> SOURCE_NOT_PUBLIC
+    $mockHtml = new MockHandler([
+        new Response(200, ['Content-Type' => 'text/html; charset=UTF-8'], '<!doctype html><html><body>Login</body></html>'),
+    ]);
+    app()->instance(Client::class, new Client(['handler' => HandlerStack::create($mockHtml)]));
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->postJson("{$this->baseUrl}/sources", ['source_url' => 'https://example.com/page.csv'])
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'SOURCE_NOT_PUBLIC');
+
+    // Unsupported Content-Type -> SOURCE_UNSUPPORTED
+    $mockMime = new MockHandler([
+        new Response(200, ['Content-Type' => 'application/pdf'], '%PDF-1.4'),
+    ]);
+    app()->instance(Client::class, new Client(['handler' => HandlerStack::create($mockMime)]));
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->postJson("{$this->baseUrl}/sources", ['source_url' => 'https://example.com/file.pdf'])
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'SOURCE_UNSUPPORTED');
+
+    // Header only without data row -> VALIDATION_FAILED
+    $headerOnly = UploadedFile::fake()->createWithContent('header.csv', "email,name\n");
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->postJson("{$this->baseUrl}/sources", ['file' => $headerOnly])
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'VALIDATION_FAILED');
+});
