@@ -106,16 +106,27 @@ class OpenAiSummarizer implements AiSummarizer
             '- Kolom kunci: '.implode(', ', $config['key_columns'] ?? []),
             '- Normalisasi huruf kecil: '.($config['normalize_case'] ? 'ya' : 'tidak'),
             '- Normalisasi trim: '.($config['normalize_trim'] ? 'ya' : 'tidak'),
-            '',
-            'Sampel baris (maksimal 20):',
         ];
+
+        $topGroups = $stats['top_duplicate_groups'] ?? [];
+        if (! empty($topGroups)) {
+            $lines[] = '';
+            $lines[] = 'Kelompok duplikat teratas:';
+            foreach ($topGroups as $index => $group) {
+                $rowNumbers = implode(', ', $group['row_numbers'] ?? []);
+                $lines[] = ($index + 1).'. "'.($group['key_value'] ?? '').'" ('.($group['row_count'] ?? 0).' baris, nomor baris: '.$rowNumbers.')';
+            }
+        }
+
+        $lines[] = '';
+        $lines[] = 'Sampel baris (maksimal 20):';
 
         foreach ($samples as $index => $row) {
             $lines[] = 'Baris '.($index + 1).': '.json_encode($row, JSON_UNESCAPED_UNICODE);
         }
 
         $lines[] = '';
-        $lines[] = 'Tuliskan ringkasan singkat dalam Bahasa Indonesia tentang hasil deteksi duplikasi ini, termasuk pola duplikasi yang terlihat dari sampel.';
+        $lines[] = 'Tuliskan ringkasan singkat dan padat (3-5 poin) dalam Bahasa Indonesia yang langsung menyebut temuan kelompok duplikat nyata (jika ada) beserta nomor barisnya, kemungkinan penyebab, dan saran tindak lanjut. Hindari pengulangan bertele-tele.';
 
         return implode("\n", $lines);
     }

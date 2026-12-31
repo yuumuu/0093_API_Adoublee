@@ -366,11 +366,33 @@ class AnalysisService
             return;
         }
 
-        $samples = array_slice($rows, 0, (int) config('adoublee.ai_sample_rows', 20));
+        $maxSamples = (int) config('adoublee.ai_sample_rows', 20);
+        $samples = $this->buildDuplicateSamples($rows, $report, $maxSamples);
+        $topDuplicateGroups = $report->groups()
+            ->orderByDesc('row_count')
+            ->orderBy('id')
+            ->limit(10)
+            ->get()
+            ->map(function (ReportGroup $group) {
+                $keyValue = (string) $group->key_value;
+                if (mb_strlen($keyValue) > 140) {
+                    $keyValue = mb_substr($keyValue, 0, 137).'...';
+                }
+
+                return [
+                    'key_value' => $keyValue,
+                    'row_count' => (int) $group->row_count,
+                    'row_numbers' => $group->row_numbers ?? [],
+                ];
+            })
+            ->values()
+            ->all();
+
         $stats = [
-            'total_rows' => count($rows),
+            'total_rows' => max(0, count($rows) - 1),
             'duplicate_group_count' => $report->duplicate_group_count,
             'affected_row_count' => $report->affected_row_count,
+            'top_duplicate_groups' => $topDuplicateGroups,
         ];
 
         $aiResult = $this->summarizeWithAi($stats, [
@@ -401,6 +423,44 @@ class AnalysisService
             'ai_retry_after_at' => null,
             'error_message' => null,
         ]);
+    }
+
+    /**
+     * Kumpulkan sampel baris untuk AI (maks. $maxSamples). Jika ada duplikat,
+     * prioritaskan header + baris-baris yang benar-benar terdeteksi duplikat.
+     *
+     * @param  array<int, array<int, string>>  $rows
+     * @return array<int, array<int, string>>
+     */
+    protected function buildDuplicateSamples(array $rows, Report $report, int $maxSamples): array
+    {
+        if (empty($rows) || $maxSamples <= 0) {
+            return [];
+        }
+
+        if ($report->duplicate_group_count <= 0) {
+            return array_slice($rows, 0, $maxSamples);
+        }
+
+        $samples = [$rows[0]]; // header
+        $seen = [];
+        $groups = $report->groups()->orderByDesc('row_count')->orderBy('id')->get();
+
+        foreach ($groups as $group) {
+            foreach (($group->row_numbers ?? []) as $rowNum) {
+                $idx = (int) $rowNum; // row_numbers adalah 1-based data row (header di index 0)
+                if (isset($seen[$idx]) || ! isset($rows[$idx])) {
+                    continue;
+                }
+                $seen[$idx] = true;
+                $samples[] = $rows[$idx];
+                if (count($samples) >= $maxSamples) {
+                    return $samples;
+                }
+            }
+        }
+
+        return count($samples) > 1 ? $samples : array_slice($rows, 0, $maxSamples);
     }
 
     protected function readRows(Source $source): array
