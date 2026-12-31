@@ -639,7 +639,12 @@ class SourceService
         }
 
         $spreadsheetId = $m[1];
-        $exportUrl = 'https://docs.google.com/spreadsheets/d/'.$spreadsheetId.'/export?format=csv&gid='.($gid ?? '0');
+        $exportUrl =
+        'https://docs.google.com/spreadsheets/d/'.$spreadsheetId.'/export?format=csv';
+
+        if ($gid !== null) {
+            $exportUrl .= '&gid='.$gid;
+        }
 
         return ['exportUrl' => $exportUrl, 'gid' => $gid];
     }
@@ -662,7 +667,12 @@ class SourceService
 
     protected function writeTempFile(string $contents): string
     {
-        $temp = tempnam(sys_get_temp_dir(), 'adoublee_source_');
+        $tmpDir = storage_path('app/private/tmp');
+        if (! is_dir($tmpDir)) {
+            mkdir($tmpDir, 0755, true);
+        }
+
+        $temp = tempnam($tmpDir, 'adoublee_source_');
         if ($temp === false) {
             throw new \RuntimeException('Gagal membuat berkas temp.');
         }
