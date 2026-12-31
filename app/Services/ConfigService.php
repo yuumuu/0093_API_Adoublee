@@ -10,7 +10,10 @@ class ConfigService
 {
     public function index(User $user, array $filters): Builder
     {
-        $query = Config::where('user_id', $user->id);
+        $query = Config::query();
+        if (! $user->isAdmin()) {
+            $query->where('user_id', $user->id);
+        }
 
         if (! empty($filters['search'])) {
             $query->where('name', 'like', '%'.$filters['search'].'%');

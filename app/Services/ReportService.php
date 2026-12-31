@@ -11,7 +11,10 @@ class ReportService
 {
     public function index(User $user, array $filters): Builder
     {
-        $query = Report::where('user_id', $user->id)->with('analysis');
+        $query = Report::query()->with('analysis');
+        if (! $user->isAdmin()) {
+            $query->where('user_id', $user->id);
+        }
 
         if (! empty($filters['search'])) {
             $query->where('title', 'like', '%'.$filters['search'].'%');

@@ -17,7 +17,10 @@ class ShareService
 {
     public function index(User $user, array $filters): Builder
     {
-        $query = Share::where('user_id', $user->id)->with('report');
+        $query = Share::query()->with('report');
+        if (! $user->isAdmin()) {
+            $query->where('user_id', $user->id);
+        }
 
         if (! empty($filters['search'])) {
             $query->whereHas('report', fn ($q) => $q->where('title', 'like', '%'.$filters['search'].'%'));

@@ -25,7 +25,10 @@ class AnalysisService
 {
     public function index(User $user, array $filters): Builder
     {
-        $query = Analysis::where('user_id', $user->id)->visible();
+        $query = Analysis::query()->visible();
+        if (! $user->isAdmin()) {
+            $query->where('user_id', $user->id);
+        }
 
         if (! empty($filters['status'])) {
             $query->where('status', $filters['status']);
